@@ -1,0 +1,44 @@
+{
+  "name": "@ghost-n-steel/rn-lekha",
+  "version": "1.0.0",
+  "description": "Cross-platform rich text editor for React Native with desktop-grade formatting and touch ribbon.",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "tsc"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ghost-n-steel/rn-lekha.git"
+  },
+  "keywords": [
+    "react-native",
+    "rich-text-editor",
+    "wysiwyg",
+    "notion",
+    "expo",
+    "ios",
+    "android",
+    "web"
+  ],
+  "author": "Ghost & Steel",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/ghost-n-steel/rn-lekha/issues"
+  },
+  "homepage": "https://github.com/ghost-n-steel/rn-lekha#readme",
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-native": ">=0.70.0",
+    "react-native-webview": ">=11.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "@types/react-native": "^0.73.0",
+    "react": "^19.3.0",
+    "react-native": "^0.88.1",
+    "react-native-webview": "^14.0.1",
+    "typescript": "^5.9.3"
+  }
+}
