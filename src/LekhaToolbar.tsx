@@ -1,166 +1,466 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useLekhaTheme } from './theme';
 import { FormatCommand, LekhaToolbarProps } from './types';
 
-export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({ editorRef, style }: LekhaToolbarProps) => {
+export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
+  editorRef,
+  style,
+  actions,
+  theme = 'light',
+  activeCommands: activeCommandsProp,
+  dockToKeyboard = false,
+  onPressLink,
+  onPressImage,
+}: LekhaToolbarProps) => {
+  const { colors, isDark } = useLekhaTheme(theme);
+  const [activeCommands, setActiveCommands] = useState<FormatCommand[]>(activeCommandsProp || []);
+
+  // Modal dialog states
+  const [linkModalVisible, setLinkModalVisible] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkText, setLinkText] = useState('');
+
+  const [imageModalVisible, setImageModalVisible] = useState(false);
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageAlt, setImageAlt] = useState('');
+
+  useEffect(() => {
+    if (activeCommandsProp !== undefined) {
+      setActiveCommands(activeCommandsProp);
+    }
+  }, [activeCommandsProp]);
+
+  useEffect(() => {
+    if (activeCommandsProp !== undefined) return;
+
+    let unsub: (() => void) | undefined;
+    const interval = setInterval(() => {
+      const editor = editorRef?.current;
+      if (editor && typeof editor.subscribeActiveCommands === 'function') {
+        unsub = editor.subscribeActiveCommands((cmds) => {
+          setActiveCommands(cmds);
+        });
+        clearInterval(interval);
+      }
+    }, 100);
+
+    return () => {
+      clearInterval(interval);
+      if (unsub) unsub();
+    };
+  }, [editorRef, activeCommandsProp]);
+
   const format = (cmd: FormatCommand, val?: string) => {
     editorRef.current?.format(cmd, val);
   };
 
-  return (
-    <View style={[styles.toolbarContainer, style]}>
+  const isVisible = (cmd: FormatCommand) => !actions || actions.includes(cmd);
+  const isActive = (cmd: FormatCommand) => activeCommands.includes(cmd);
+
+  const getToolBtnStyle = (cmd: FormatCommand) => [
+    styles.toolBtn,
+    {
+      backgroundColor: isActive(cmd) ? colors.activeButtonBg : colors.buttonBg,
+      borderColor: isActive(cmd) ? colors.activeButtonBorder : colors.buttonBorder,
+    },
+  ];
+
+  const getToolTextStyle = (cmd: FormatCommand) => [
+    styles.toolText,
+    {
+      color: isActive(cmd) ? colors.activeButtonText : colors.buttonText,
+    },
+  ];
+
+  const getBadgeBtnStyle = (cmd: FormatCommand) => [
+    styles.toolBtnBadge,
+    {
+      backgroundColor: isActive(cmd) ? colors.activeBadgeBg : colors.badgeBg,
+      borderColor: isActive(cmd) ? colors.activeBadgeBorder : colors.badgeBorder,
+    },
+  ];
+
+  const getBadgeTextStyle = (cmd: FormatCommand) => [
+    styles.toolTextBadge,
+    {
+      color: isActive(cmd) ? colors.activeBadgeText : colors.badgeText,
+    },
+  ];
+
+  const handleInsertLink = () => {
+    if (linkUrl.trim()) {
+      editorRef.current?.insertLink(linkUrl.trim(), linkText.trim() || undefined);
+    }
+    setLinkUrl('');
+    setLinkText('');
+    setLinkModalVisible(false);
+  };
+
+  const handleInsertImage = () => {
+    if (imageUrl.trim()) {
+      editorRef.current?.insertImage(imageUrl.trim(), imageAlt.trim() || undefined);
+    }
+    setImageUrl('');
+    setImageAlt('');
+    setImageModalVisible(false);
+  };
+
+  const toolbarContent = (
+    <View
+      style={[
+        styles.toolbarContainer,
+        {
+          backgroundColor: colors.toolbarBg,
+          borderBottomColor: colors.border,
+          borderTopColor: dockToKeyboard ? colors.border : 'transparent',
+          borderTopWidth: dockToKeyboard ? StyleSheet.hairlineWidth : 0,
+        },
+        style,
+      ]}
+    >
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.toolbarScroll}
+        keyboardShouldPersistTaps="always"
       >
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => editorRef.current?.undo()}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.actionBtnText}>? Undo</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => editorRef.current?.redo()}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.actionBtnText}>? Redo</Text>
-        </TouchableOpacity>
-
-        <View style={styles.toolDivider} />
-
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('bold')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.toolText, { fontWeight: '800' }]}>B</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('italic')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.toolText, { fontStyle: 'italic', fontWeight: '700' }]}>I</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('underline')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.toolText, { textDecorationLine: 'underline', fontWeight: '700' }]}>
-            U
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('strikeThrough')}
-          activeOpacity={0.7}
-        >
-          <Text
-            style={[
-              styles.toolText,
-              { textDecorationLine: 'line-through', fontWeight: '700' },
-            ]}
+        {isVisible('undo') && (
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: colors.buttonBg, borderColor: colors.buttonBorder }]}
+            onPress={() => editorRef.current?.undo()}
+            activeOpacity={0.7}
           >
-            S
-          </Text>
-        </TouchableOpacity>
+            <Text style={[styles.actionBtnText, { color: colors.buttonText }]}>↶ Undo</Text>
+          </TouchableOpacity>
+        )}
 
-        <View style={styles.toolDivider} />
+        {isVisible('redo') && (
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: colors.buttonBg, borderColor: colors.buttonBorder }]}
+            onPress={() => editorRef.current?.redo()}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.actionBtnText, { color: colors.buttonText }]}>↷ Redo</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtnBadge}
-          onPress={() => format('h1')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolTextBadge}>H1</Text>
-        </TouchableOpacity>
+        {(isVisible('undo') || isVisible('redo')) && <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />}
 
-        <TouchableOpacity
-          style={styles.toolBtnBadge}
-          onPress={() => format('h2')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolTextBadge}>H2</Text>
-        </TouchableOpacity>
+        {isVisible('bold') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('bold')}
+            onPress={() => format('bold')}
+            activeOpacity={0.7}
+          >
+            <Text style={[getToolTextStyle('bold'), { fontWeight: '800' }]}>B</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtnBadge}
-          onPress={() => format('h3')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolTextBadge}>H3</Text>
-        </TouchableOpacity>
+        {isVisible('italic') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('italic')}
+            onPress={() => format('italic')}
+            activeOpacity={0.7}
+          >
+            <Text style={[getToolTextStyle('italic'), { fontStyle: 'italic', fontWeight: '700' }]}>I</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtnBadge}
-          onPress={() => format('p')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolTextBadge}>Text</Text>
-        </TouchableOpacity>
+        {isVisible('underline') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('underline')}
+            onPress={() => format('underline')}
+            activeOpacity={0.7}
+          >
+            <Text style={[getToolTextStyle('underline'), { textDecorationLine: 'underline', fontWeight: '700' }]}>
+              U
+            </Text>
+          </TouchableOpacity>
+        )}
 
-        <View style={styles.toolDivider} />
+        {isVisible('strikeThrough') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('strikeThrough')}
+            onPress={() => format('strikeThrough')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                getToolTextStyle('strikeThrough'),
+                { textDecorationLine: 'line-through', fontWeight: '700' },
+              ]}
+            >
+              S
+            </Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('ul')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolText}>� List</Text>
-        </TouchableOpacity>
+        {(isVisible('bold') || isVisible('italic') || isVisible('underline') || isVisible('strikeThrough')) && (
+          <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('ol')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolText}>1. List</Text>
-        </TouchableOpacity>
+        {isVisible('h1') && (
+          <TouchableOpacity
+            style={getBadgeBtnStyle('h1')}
+            onPress={() => format('h1')}
+            activeOpacity={0.7}
+          >
+            <Text style={getBadgeTextStyle('h1')}>H1</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('blockquote')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolText}>� Quote</Text>
-        </TouchableOpacity>
+        {isVisible('h2') && (
+          <TouchableOpacity
+            style={getBadgeBtnStyle('h2')}
+            onPress={() => format('h2')}
+            activeOpacity={0.7}
+          >
+            <Text style={getBadgeTextStyle('h2')}>H2</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={styles.toolBtn}
-          onPress={() => format('code')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.toolText}>{'</>'} Code</Text>
-        </TouchableOpacity>
+        {isVisible('h3') && (
+          <TouchableOpacity
+            style={getBadgeBtnStyle('h3')}
+            onPress={() => format('h3')}
+            activeOpacity={0.7}
+          >
+            <Text style={getBadgeTextStyle('h3')}>H3</Text>
+          </TouchableOpacity>
+        )}
 
-        <View style={styles.toolDivider} />
+        {isVisible('p') && (
+          <TouchableOpacity
+            style={getBadgeBtnStyle('p')}
+            onPress={() => format('p')}
+            activeOpacity={0.7}
+          >
+            <Text style={getBadgeTextStyle('p')}>Text</Text>
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          style={[styles.toolBtn, { backgroundColor: '#fee2e2' }]}
-          onPress={() => format('removeFormat')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.toolText, { color: '#dc2626', fontWeight: '700' }]}>Tx</Text>
-        </TouchableOpacity>
+        {(isVisible('h1') || isVisible('h2') || isVisible('h3') || isVisible('p')) && (
+          <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+        )}
+
+        {isVisible('ul') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('ul')}
+            onPress={() => format('ul')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('ul')}>• List</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('ol') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('ol')}
+            onPress={() => format('ol')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('ol')}>1. List</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('blockquote') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('blockquote')}
+            onPress={() => format('blockquote')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('blockquote')}>” Quote</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('code') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('code')}
+            onPress={() => format('code')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('code')}>{'</>'} Code</Text>
+          </TouchableOpacity>
+        )}
+
+        {(isVisible('link') || isVisible('image')) && (
+          <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+        )}
+
+        {isVisible('link') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('link')}
+            onPress={() => {
+              if (onPressLink) {
+                onPressLink();
+              } else {
+                setLinkModalVisible(true);
+              }
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('link')}>🔗 Link</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('image') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('image')}
+            onPress={() => {
+              if (onPressImage) {
+                onPressImage();
+              } else {
+                setImageModalVisible(true);
+              }
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('image')}>🖼️ Image</Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+
+        {isVisible('removeFormat') && (
+          <TouchableOpacity
+            style={[
+              styles.toolBtn,
+              {
+                backgroundColor: isDark ? '#450a0a' : '#fee2e2',
+                borderColor: isDark ? '#7f1d1d' : '#fca5a5',
+              },
+            ]}
+            onPress={() => format('removeFormat')}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.toolText, { color: isDark ? '#f87171' : '#dc2626', fontWeight: '700' }]}>
+              Tx
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
+
+      {/* Link Dialog Modal */}
+      <Modal
+        visible={linkModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLinkModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Insert Hyperlink</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="https://example.com"
+              placeholderTextColor={colors.placeholder}
+              value={linkUrl}
+              onChangeText={setLinkUrl}
+              autoCapitalize="none"
+              keyboardType="url"
+              autoFocus
+            />
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="Display text (optional)"
+              placeholderTextColor={colors.placeholder}
+              value={linkText}
+              onChangeText={setLinkText}
+            />
+            <View style={styles.dialogActions}>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { borderColor: colors.border }]}
+                onPress={() => setLinkModalVisible(false)}
+              >
+                <Text style={{ color: colors.buttonText, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { backgroundColor: colors.activeButtonBg, borderColor: colors.activeButtonBorder }]}
+                onPress={handleInsertLink}
+              >
+                <Text style={{ color: colors.activeButtonText, fontWeight: '700' }}>Insert</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Image Dialog Modal */}
+      <Modal
+        visible={imageModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setImageModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Insert Image URL</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="https://example.com/photo.png"
+              placeholderTextColor={colors.placeholder}
+              value={imageUrl}
+              onChangeText={setImageUrl}
+              autoCapitalize="none"
+              keyboardType="url"
+              autoFocus
+            />
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="Alt text / Caption (optional)"
+              placeholderTextColor={colors.placeholder}
+              value={imageAlt}
+              onChangeText={setImageAlt}
+            />
+            <View style={styles.dialogActions}>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { borderColor: colors.border }]}
+                onPress={() => setImageModalVisible(false)}
+              >
+                <Text style={{ color: colors.buttonText, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { backgroundColor: colors.activeButtonBg, borderColor: colors.activeButtonBorder }]}
+                onPress={handleInsertImage}
+              >
+                <Text style={{ color: colors.activeButtonText, fontWeight: '700' }}>Insert</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
+
+  if (dockToKeyboard) {
+    return (
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      >
+        {toolbarContent}
+      </KeyboardAvoidingView>
+    );
+  }
+
+  return toolbarContent;
 };
 
 const styles = StyleSheet.create({
   toolbarContainer: {
     height: 48,
     borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    backgroundColor: '#f8fafc',
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -173,25 +473,20 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 10,
     borderRadius: 6,
-    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#cbd5e1',
     justifyContent: 'center',
     alignItems: 'center',
   },
   actionBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#334155',
   },
   toolBtn: {
     minWidth: 36,
     height: 32,
     paddingHorizontal: 8,
     borderRadius: 6,
-    backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -200,26 +495,64 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 10,
     borderRadius: 6,
-    backgroundColor: '#e0e7ff',
     borderWidth: 1,
-    borderColor: '#c7d2fe',
     justifyContent: 'center',
     alignItems: 'center',
   },
   toolText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#1e293b',
   },
   toolTextBadge: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#4338ca',
   },
   toolDivider: {
     width: 1,
     height: 22,
-    backgroundColor: '#cbd5e1',
     marginHorizontal: 3,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 18,
+    gap: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  dialogTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  input: {
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  dialogActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 6,
+  },
+  dialogBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
   },
 });
