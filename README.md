@@ -1,4 +1,4 @@
-# @ghost-n-steel/rn-lekha ??
+# rn-lekha
 
 A lightweight, high-performance, cross-platform Rich Text Editor for React Native (iOS, Android, and Web) with desktop-grade formatting and touch-first mobile ribbon.
 
@@ -6,36 +6,36 @@ Part of the **Ghost & Steel** open-source suite.
 
 ---
 
-## ?? Features
+## Features
 
-- ?? **Mobile Touch-First**: Pinned formatting ribbon designed specifically for thumbs and soft keyboards.
-- ?? **Rich Typography**: Full support for Headings (`H1`, `H2`, `H3`), Body (`Text`), Bold, Italic, Underline, and Strikethrough.
-- ?? **Structured Blocks**: Bulleted lists, numbered lists, blockquotes, and inline/block code fences.
-- ?? **Android Selection Preservation**: Zero focus loss or dropped text selections when interacting with native ribbon buttons.
-- ? **Zero-Lag Typing**: Fast, native-backed HTML canvas powered by `react-native-webview`.
-- ?? **Real-time Metrics**: Live word and character counting callbacks with microsecond latency.
-- ??? **Declarative & Imperative**: Control via reactive props or imperative `ref` methods (`format`, `undo`, `redo`, `setContent`, `clear`).
+- **Mobile Touch-First**: Pinned formatting ribbon designed specifically for thumbs and soft keyboards.
+- **Rich Typography**: Full support for Headings (`H1`, `H2`, `H3`), Body (`Text`), Bold, Italic, Underline, and Strikethrough.
+- **Structured Blocks**: Bulleted lists, numbered lists, blockquotes, and inline/block code fences.
+- **Android Selection Preservation**: Zero focus loss or dropped text selections when interacting with native ribbon buttons.
+- **Zero-Lag Typing**: Fast, native-backed HTML canvas powered by `react-native-webview`.
+- **Real-time Metrics**: Live word and character counting callbacks with microsecond latency.
+- **Declarative & Imperative**: Control via reactive props or imperative `ref` methods (`format`, `undo`, `redo`, `setContent`, `clear`).
 
 ---
 
-## ?? Installation
+## Installation
 
 ```bash
-npm install @ghost-n-steel/rn-lekha react-native-webview
+npm install rn-lekha react-native-webview
 # or
-yarn add @ghost-n-steel/rn-lekha react-native-webview
+yarn add rn-lekha react-native-webview
 # or
-npx expo install @ghost-n-steel/rn-lekha react-native-webview
+npx expo install rn-lekha react-native-webview
 ```
 
 ---
 
-## ?? Quick Start
+## Quick Start
 
 ```tsx
 import React, { useRef, useState } from 'react';
 import { SafeAreaView, StyleSheet, View, Text } from 'react-native';
-import { LekhaEditor, LekhaToolbar, LekhaEditorRef, EditorStats } from '@ghost-n-steel/rn-lekha';
+import { LekhaEditor, LekhaToolbar, LekhaEditorRef, EditorStats } from 'rn-lekha';
 
 export default function DocumentScreen() {
   const editorRef = useRef<LekhaEditorRef>(null);
@@ -58,7 +58,7 @@ export default function DocumentScreen() {
       {/* Live Stats Footer */}
       <View style={styles.footer}>
         <Text style={styles.statsText}>
-          {stats.words} words � {stats.chars} characters
+          {stats.words} words • {stats.chars} characters
         </Text>
       </View>
     </SafeAreaView>
@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
 
 ---
 
-## ?? API Reference
+## API Reference
 
 ### `<LekhaEditor />` Props
 
@@ -105,15 +105,15 @@ editorRef.current?.blur();
 
 ---
 
-## ??? Maintenance & Roadmap (Ghost & Steel)
+## Maintenance & Roadmap (Ghost & Steel)
 
-`@ghost-n-steel/rn-lekha` is maintained by **Ghost & Steel** as part of its long-term open-source initiative.
+`rn-lekha` is maintained by **Ghost & Steel** as part of its long-term open-source initiative.
 
 - [x] **v1.0**: Core rich text engine, touch ribbon, selection preservation, live statistics.
 - [ ] **v2.0**: Collaborative editing (CRDT / Yjs), image upload adapters, markdown export pipeline.
 
 ---
 
-## ?? License
+## License
 
-MIT � [Ghost & Steel](https://github.com/ghost-n-steel)
+MIT © [Ghost & Steel](https://github.com/ghost-n-steel)
