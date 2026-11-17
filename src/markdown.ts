@@ -10,6 +10,9 @@ export function htmlToMarkdown(html: string): string {
   // Clean empty tags or unneeded spaces
   md = md.replace(/&nbsp;/g, ' ');
 
+  // Horizontal Rule
+  md = md.replace(/<hr\s*\/?>/gi, '\n\n---\n\n');
+
   // Headings
   md = md.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '\n\n# $1\n\n');
   md = md.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '\n\n## $1\n\n');
@@ -18,6 +21,11 @@ export function htmlToMarkdown(html: string): string {
   md = md.replace(/<h5[^>]*>([\s\S]*?)<\/h5>/gi, '\n\n##### $1\n\n');
   md = md.replace(/<h6[^>]*>([\s\S]*?)<\/h6>/gi, '\n\n###### $1\n\n');
 
+  // Task lists
+  md = md.replace(/<li[^>]*class="[^"]*task-item[^"]*"[^>]*>[\s\S]*?<input[^>]*checked[^>]*>[\s\S]*?<span[^>]*class="task-text"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/li>/gi, '- [x] $1\n');
+  md = md.replace(/<li[^>]*class="[^"]*task-item[^"]*"[^>]*>[\s\S]*?<input[^>]*>[\s\S]*?<span[^>]*class="task-text"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<\/li>/gi, '- [ ] $1\n');
+  md = md.replace(/<ul[^>]*class="task-list"[^>]*>([\s\S]*?)<\/ul>/gi, '\n\n$1\n\n');
+
   // Blockquotes
   md = md.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_match, content) => {
     const cleanContent = content.replace(/<p[^>]*>/gi, '').replace(/<\/p>/gi, '\n');
@@ -25,12 +33,17 @@ export function htmlToMarkdown(html: string): string {
     return '\n\n' + lines.map((l: string) => `> ${l.trim()}`).join('\n') + '\n\n';
   });
 
-  // Code blocks: <pre><code>...</code></pre> or <pre>...</pre>
+  // Structured Code blocks with header
+  md = md.replace(/<div class="code-block-wrapper"[^>]*data-lang="([^"]*)"[^>]*>[\s\S]*?<pre><code>([\s\S]*?)<\/code><\/pre>[\s\S]*?<\/div>/gi, (_m, lang, code) => {
+    return '\n\n```' + (lang || '') + '\n' + code.trim() + '\n```\n\n';
+  });
+
+  // Standard Code blocks
   md = md.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, '\n\n```\n$1\n```\n\n');
   md = md.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, '\n\n```\n$1\n```\n\n');
   md = md.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`');
 
-  // Lists
+  // Unordered Lists
   md = md.replace(/<ul[^>]*>([\s\S]*?)<\/ul>/gi, (_match, list) => {
     return (
       '\n\n' +
@@ -42,6 +55,7 @@ export function htmlToMarkdown(html: string): string {
     );
   });
 
+  // Ordered Lists
   md = md.replace(/<ol[^>]*>([\s\S]*?)<\/ol>/gi, (_match, list) => {
     let index = 1;
     const items: string[] = [];
@@ -95,9 +109,11 @@ export function markdownToHtml(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   let html = '';
   let inCodeBlock = false;
+  let codeLang = '';
   let codeBuffer: string[] = [];
   let inUl = false;
   let inOl = false;
+  let inTaskList = false;
 
   const closeLists = () => {
     if (inUl) {
@@ -107,6 +123,10 @@ export function markdownToHtml(markdown: string): string {
     if (inOl) {
       html += '</ol>';
       inOl = false;
+    }
+    if (inTaskList) {
+      html += '</ul>';
+      inTaskList = false;
     }
   };
 
@@ -125,7 +145,7 @@ export function markdownToHtml(markdown: string): string {
     // Underline: <u>text</u>
     t = t.replace(/<u>(.*?)<\/u>/g, '<u>$1</u>');
     // Inline code: `text`
-    t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+    t = t.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
     return t;
   };
 
@@ -137,11 +157,14 @@ export function markdownToHtml(markdown: string): string {
     if (trimmed.startsWith('```')) {
       if (inCodeBlock) {
         closeLists();
-        html += `<pre><code>${codeBuffer.join('\n')}</code></pre>`;
+        const displayLang = (codeLang || 'CODE').toUpperCase();
+        html += `<div class="code-block-wrapper" data-lang="${codeLang}"><div class="code-block-header"><span class="code-lang">${displayLang}</span><button class="copy-btn" onclick="copyCode(this)" type="button">Copy</button></div><pre><code>${codeBuffer.join('\n')}</code></pre></div>`;
         codeBuffer = [];
+        codeLang = '';
         inCodeBlock = false;
       } else {
         closeLists();
+        codeLang = trimmed.substring(3).trim();
         inCodeBlock = true;
       }
       continue;
@@ -155,6 +178,28 @@ export function markdownToHtml(markdown: string): string {
     // Empty line
     if (!trimmed) {
       closeLists();
+      continue;
+    }
+
+    // Horizontal Rule (---, ***, ___)
+    if (/^(?:---|\*\*\*|___)\s*$/.test(trimmed)) {
+      closeLists();
+      html += '<hr/>';
+      continue;
+    }
+
+    // Task List item: - [ ] or - [x]
+    const taskMatch = trimmed.match(/^-\s*\[([ xX])\]\s+(.*)/);
+    if (taskMatch) {
+      if (inUl || inOl) {
+        closeLists();
+      }
+      if (!inTaskList) {
+        html += '<ul class="task-list">';
+        inTaskList = true;
+      }
+      const isChecked = taskMatch[1].toLowerCase() === 'x';
+      html += `<li class="task-item${isChecked ? ' checked' : ''}"><input type="checkbox" class="task-checkbox"${isChecked ? ' checked' : ''} contenteditable="false" /><span class="task-text">${parseInline(taskMatch[2])}</span></li>`;
       continue;
     }
 
@@ -199,9 +244,8 @@ export function markdownToHtml(markdown: string): string {
 
     // Unordered list
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      if (inOl) {
-        html += '</ol>';
-        inOl = false;
+      if (inOl || inTaskList) {
+        closeLists();
       }
       if (!inUl) {
         html += '<ul>';
@@ -214,9 +258,8 @@ export function markdownToHtml(markdown: string): string {
     // Ordered list
     const olMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
     if (olMatch) {
-      if (inUl) {
-        html += '</ul>';
-        inUl = false;
+      if (inUl || inTaskList) {
+        closeLists();
       }
       if (!inOl) {
         html += '<ol>';
@@ -232,7 +275,8 @@ export function markdownToHtml(markdown: string): string {
   }
 
   if (inCodeBlock) {
-    html += `<pre><code>${codeBuffer.join('\n')}</code></pre>`;
+    const displayLang = (codeLang || 'CODE').toUpperCase();
+    html += `<div class="code-block-wrapper" data-lang="${codeLang}"><div class="code-block-header"><span class="code-lang">${displayLang}</span><button class="copy-btn" onclick="copyCode(this)" type="button">Copy</button></div><pre><code>${codeBuffer.join('\n')}</code></pre></div>`;
   }
   closeLists();
 

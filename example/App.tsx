@@ -14,7 +14,6 @@ import {
   FormatCommand,
   LekhaEditor,
   LekhaEditorRef,
-  LekhaKeyboardAccessory,
   LekhaLivePreview,
   LekhaToolbar,
   ThemeMode,
@@ -22,20 +21,33 @@ import {
 
 const SAMPLE_DOCUMENT = `
 <h1>Welcome to rn-lekha 🚀</h1>
-<p>A touch-first, desktop-grade rich text editor designed specifically for React Native.</p>
-<blockquote>"Simplicity is the ultimate sophistication." — Leonardo da Vinci</blockquote>
-<h2>Key Features</h2>
-<ul>
-  <li>Instant active toolbar feedback under your fingers.</li>
-  <li>Seamless dark mode with modern slate & zinc palettes.</li>
-  <li>Markdown live shortcuts: type <code># </code>, <code>- </code>, or <code>&gt; </code>.</li>
-  <li>Mobile keyboard accessory docking.</li>
-  <li>Embedded hyperlinks and responsive media images.</li>
-  <li>Built-in bi-directional Markdown serialization & Live Preview.</li>
+<p>A touch-first, desktop-grade rich text editor designed specifically for React Native & Expo.</p>
+<hr/>
+<h2>✨ Interactive Checklists</h2>
+<ul class="task-list">
+  <li class="task-item checked"><input type="checkbox" class="task-checkbox" checked contenteditable="false" /><span class="task-text">Tap anywhere on this checkbox to toggle</span></li>
+  <li class="task-item"><input type="checkbox" class="task-checkbox" contenteditable="false" /><span class="task-text">Type <code>- [ ] </code> or <code>[] </code> to start a checklist</span></li>
+  <li class="task-item"><input type="checkbox" class="task-checkbox" contenteditable="false" /><span class="task-text">Type <code>/</code> anywhere to open the Slash command menu</span></li>
 </ul>
-<p>Check out the <a href="https://github.com/ghost-n-steel/rn-lekha">GitHub Repository</a> for full documentation.</p>
-<pre>const editor = ref.current;
-const md = await editor.getMarkdown();</pre>
+<hr/>
+<h2>⚡ Code Blocks with Instant Copy</h2>
+<div class="code-block-wrapper" data-lang="ts">
+  <div class="code-block-header">
+    <span class="code-lang">TS</span>
+    <button class="copy-btn" onclick="copyCode(this)" type="button">Copy</button>
+  </div>
+  <pre><code>import { LekhaEditor, LekhaToolbar } from 'rn-lekha';
+
+export default function MyEditor() {
+  return &lt;LekhaEditor theme="dark" /&gt;;
+}</code></pre>
+</div>
+<p>You can also format <code class="inline-code">inline code</code> simply by typing backticks around words!</p>
+<hr/>
+<h2>🎨 Text Alignment & Colors</h2>
+<p style="text-align: center;"><strong>This text is center-aligned!</strong></p>
+<p style="text-align: right;"><span style="color: #ef4444;">Right-aligned</span> with <span style="background-color: #fef08a;">custom highlights</span>!</p>
+<blockquote>"The details are not the details. They make the design." — Charles Eames</blockquote>
 `;
 
 type TabType = 'edit' | 'preview' | 'markdown';
@@ -46,8 +58,6 @@ export default function App() {
   const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
   const [activeCmds, setActiveCmds] = useState<FormatCommand[]>([]);
   const [theme, setTheme] = useState<ThemeMode>('light');
-  const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
-  const [dockToKeyboard, setDockToKeyboard] = useState<boolean>(false);
 
   // HTML & Markdown states
   const [currentHtml, setCurrentHtml] = useState<string>(SAMPLE_DOCUMENT);
@@ -69,13 +79,19 @@ export default function App() {
     }
   };
 
+  const handleClear = () => {
+    editorRef.current?.clear();
+    setCurrentHtml('');
+    setCurrentMarkdown('');
+  };
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: bgColor }]}>
       {/* App Header */}
       <View style={[styles.header, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
         <View>
           <Text style={[styles.headerTitle, { color: textColor }]}>rn-lekha</Text>
-          <Text style={[styles.headerSubtitle, { color: subtextColor }]}>Editor & Live Preview Showcase</Text>
+          <Text style={[styles.headerSubtitle, { color: subtextColor }]}>Touch-first Rich Text Editor</Text>
         </View>
 
         {/* Theme Switcher */}
@@ -161,79 +177,43 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* Quick Action Ribbon */}
+      {/* Quick Action Bar */}
       <View style={[styles.controlBar, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
-        <TouchableOpacity
-          style={[styles.chipBtn, { borderColor }]}
-          onPress={() => editorRef.current?.setContent(SAMPLE_DOCUMENT)}
-        >
-          <Text style={[styles.chipText, { color: textColor }]}>📄 Template</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.chipBtn, { borderColor }]}
-          onPress={() => setIsReadOnly(!isReadOnly)}
-        >
-          <Text style={[styles.chipText, { color: isReadOnly ? '#e11d48' : textColor }]}>
-            {isReadOnly ? '🔒 Read-Only' : '✏️ Editable'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.chipBtn, { borderColor }]}
-          onPress={() => setDockToKeyboard(!dockToKeyboard)}
-        >
-          <Text style={[styles.chipText, { color: dockToKeyboard ? activeColor : textColor }]}>
-            {dockToKeyboard ? '⌨️ Keyboard Dock' : '📌 Top Ribbon'}
-          </Text>
-        </TouchableOpacity>
-
         <TouchableOpacity
           style={[styles.chipBtn, { borderColor }]}
           onPress={() => setHtmlModalVisible(true)}
         >
-          <Text style={[styles.chipText, { color: textColor }]}>HTML</Text>
+          <Text style={[styles.chipText, { color: textColor }]}>View HTML</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[styles.chipBtn, { borderColor: '#fca5a5' }]}
-          onPress={() => editorRef.current?.clear()}
+          onPress={handleClear}
         >
           <Text style={[styles.chipText, { color: '#dc2626' }]}>🗑️ Clear</Text>
         </TouchableOpacity>
       </View>
 
-      {/* TAB 1: Editor View */}
-      {activeTab === 'edit' && (
-        <View style={styles.editorContainer}>
-          {!dockToKeyboard && (
-            <LekhaToolbar
-              editorRef={editorRef}
-              theme={theme}
-            />
-          )}
+      {/* TAB 1: Editor View (Kept mounted so typing is never lost when switching tabs) */}
+      <View style={[styles.editorContainer, { display: activeTab === 'edit' ? 'flex' : 'none' }]}>
+        <LekhaEditor
+          ref={editorRef}
+          theme={theme}
+          initialContent={SAMPLE_DOCUMENT}
+          placeholder="Type here or use markdown: # Heading, - List, > Quote, / Blocks..."
+          onChangeHtml={(html) => setCurrentHtml(html)}
+          onChangeMarkdown={(md) => setCurrentMarkdown(md)}
+          onStatsChange={(newStats) => setStats(newStats)}
+          onActiveCommandsChange={(cmds) => setActiveCmds(cmds)}
+        />
 
-          <LekhaEditor
-            ref={editorRef}
-            theme={theme}
-            readOnly={isReadOnly}
-            initialContent={SAMPLE_DOCUMENT}
-            placeholder="Type here or use markdown: # Heading, - List, > Quote..."
-            onChangeHtml={(html) => setCurrentHtml(html)}
-            onChangeMarkdown={(md) => setCurrentMarkdown(md)}
-            onStatsChange={(newStats) => setStats(newStats)}
-            onActiveCommandsChange={(cmds) => setActiveCmds(cmds)}
-          />
-
-          {dockToKeyboard && (
-            <LekhaKeyboardAccessory
-              editorRef={editorRef}
-              theme={theme}
-              alwaysVisible={true}
-            />
-          )}
-        </View>
-      )}
+        {/* Floating toolbar automatically docked right above mobile keyboard */}
+        <LekhaToolbar
+          editorRef={editorRef}
+          theme={theme}
+          dockToKeyboard={true}
+        />
+      </View>
 
       {/* TAB 2: Clean Live Preview View */}
       {activeTab === 'preview' && (
@@ -265,7 +245,7 @@ export default function App() {
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={{ flex: 1, padding: 16 }}>
+          <ScrollView style={{ flex: 1, padding: 16 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
             <TextInput
               style={{
                 fontFamily: 'monospace',
@@ -319,7 +299,7 @@ export default function App() {
               <Text style={{ color: '#ffffff', fontWeight: '700' }}>Done</Text>
             </TouchableOpacity>
           </View>
-          <ScrollView style={{ padding: 16 }}>
+          <ScrollView style={{ padding: 16 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
             <Text style={{ fontFamily: 'monospace', fontSize: 13, color: textColor, lineHeight: 20 }}>
               {currentHtml || 'No content yet.'}
             </Text>
@@ -387,13 +367,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
     alignItems: 'center',
   },
   chipBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 6,
     borderWidth: 1,
     backgroundColor: 'transparent',

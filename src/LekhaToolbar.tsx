@@ -13,6 +13,30 @@ import {
 import { useLekhaTheme } from './theme';
 import { FormatCommand, LekhaToolbarProps } from './types';
 
+const TEXT_COLORS = [
+  '#000000',
+  '#475569',
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#22c55e',
+  '#06b6d4',
+  '#3b82f6',
+  '#8b5cf6',
+  '#ec4899',
+];
+
+const HIGHLIGHT_COLORS = [
+  'transparent',
+  '#fef08a',
+  '#bbf7d0',
+  '#bfdbfe',
+  '#e9d5ff',
+  '#fbcfe8',
+  '#fed7aa',
+  '#fecaca',
+];
+
 export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   editorRef,
   style,
@@ -22,6 +46,8 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   dockToKeyboard = false,
   onPressLink,
   onPressImage,
+  onPressColor,
+  onPressHighlight,
 }: LekhaToolbarProps) => {
   const { colors, isDark } = useLekhaTheme(theme);
   const [activeCommands, setActiveCommands] = useState<FormatCommand[]>(activeCommandsProp || []);
@@ -34,6 +60,9 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   const [imageModalVisible, setImageModalVisible] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
   const [imageAlt, setImageAlt] = useState('');
+
+  const [colorModalVisible, setColorModalVisible] = useState(false);
+  const [highlightModalVisible, setHighlightModalVisible] = useState(false);
 
   useEffect(() => {
     if (activeCommandsProp !== undefined) {
@@ -133,8 +162,10 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.toolbarScroll}
-        keyboardShouldPersistTaps="always"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
       >
+        {/* Undo / Redo */}
         {isVisible('undo') && (
           <TouchableOpacity
             style={[styles.actionBtn, { backgroundColor: colors.buttonBg, borderColor: colors.buttonBorder }]}
@@ -155,8 +186,11 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           </TouchableOpacity>
         )}
 
-        {(isVisible('undo') || isVisible('redo')) && <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />}
+        {(isVisible('undo') || isVisible('redo')) && (
+          <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+        )}
 
+        {/* Basic Inline Styles */}
         {isVisible('bold') && (
           <TouchableOpacity
             style={getToolBtnStyle('bold')}
@@ -206,6 +240,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           </TouchableOpacity>
         )}
 
+        {/* Headings */}
         {(isVisible('bold') || isVisible('italic') || isVisible('underline') || isVisible('strikeThrough')) && (
           <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
         )}
@@ -250,8 +285,52 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           </TouchableOpacity>
         )}
 
-        {(isVisible('h1') || isVisible('h2') || isVisible('h3') || isVisible('p')) && (
+        {/* Alignment */}
+        {(isVisible('alignLeft') || isVisible('alignCenter') || isVisible('alignRight')) && (
           <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+        )}
+
+        {isVisible('alignLeft') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('alignLeft')}
+            onPress={() => editorRef.current?.setAlignment('left')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('alignLeft')}>⇤ Left</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('alignCenter') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('alignCenter')}
+            onPress={() => editorRef.current?.setAlignment('center')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('alignCenter')}>⇹ Center</Text>
+          </TouchableOpacity>
+        )}
+
+        {isVisible('alignRight') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('alignRight')}
+            onPress={() => editorRef.current?.setAlignment('right')}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('alignRight')}>⇥ Right</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Lists & Blockquote & Code & Tasks */}
+        <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+
+        {isVisible('task') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('task')}
+            onPress={() => editorRef.current?.insertTaskItem()}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('task')}>☑ Task</Text>
+          </TouchableOpacity>
         )}
 
         {isVisible('ul') && (
@@ -287,13 +366,54 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
         {isVisible('code') && (
           <TouchableOpacity
             style={getToolBtnStyle('code')}
-            onPress={() => format('code')}
+            onPress={() => editorRef.current?.insertCodeBlock('js', '')}
             activeOpacity={0.7}
           >
             <Text style={getToolTextStyle('code')}>{'</>'} Code</Text>
           </TouchableOpacity>
         )}
 
+        {isVisible('hr') && (
+          <TouchableOpacity
+            style={getToolBtnStyle('hr')}
+            onPress={() => editorRef.current?.insertHorizontalRule()}
+            activeOpacity={0.7}
+          >
+            <Text style={getToolTextStyle('hr')}>― Rule</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Text Color & Highlight */}
+        <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
+
+        <TouchableOpacity
+          style={styles.toolBtn}
+          onPress={() => {
+            if (onPressColor) onPressColor();
+            else setColorModalVisible(true);
+          }}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.toolText, { color: colors.buttonText, fontWeight: '700' }]}>
+            A
+          </Text>
+          <View style={{ width: 14, height: 3, backgroundColor: '#ef4444', marginTop: 1, borderRadius: 1 }} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.toolBtn}
+          onPress={() => {
+            if (onPressHighlight) onPressHighlight();
+            else setHighlightModalVisible(true);
+          }}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.toolText, { color: colors.buttonText }]}>
+            🖌️
+          </Text>
+        </TouchableOpacity>
+
+        {/* Links & Images */}
         {(isVisible('link') || isVisible('image')) && (
           <View style={[styles.toolDivider, { backgroundColor: colors.divider }]} />
         )}
@@ -440,13 +560,88 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           </View>
         </View>
       </Modal>
+
+      {/* Text Color Dialog Modal */}
+      <Modal
+        visible={colorModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setColorModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setColorModalVisible(false)}
+        >
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Choose Text Color</Text>
+            <View style={styles.colorPaletteGrid}>
+              {TEXT_COLORS.map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[styles.colorSwatch, { backgroundColor: c }]}
+                  onPress={() => {
+                    editorRef.current?.setColor(c);
+                    setColorModalVisible(false);
+                  }}
+                  activeOpacity={0.8}
+                />
+              ))}
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Highlight Color Dialog Modal */}
+      <Modal
+        visible={highlightModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHighlightModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setHighlightModalVisible(false)}
+        >
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Choose Highlight Color</Text>
+            <View style={styles.colorPaletteGrid}>
+              {HIGHLIGHT_COLORS.map((c, i) => (
+                <TouchableOpacity
+                  key={c + i}
+                  style={[
+                    styles.colorSwatch,
+                    {
+                      backgroundColor: c === 'transparent' ? colors.buttonBg : c,
+                      borderWidth: c === 'transparent' ? 1 : 0,
+                      borderColor: colors.border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  ]}
+                  onPress={() => {
+                    editorRef.current?.setHighlight(c);
+                    setHighlightModalVisible(false);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  {c === 'transparent' && (
+                    <Text style={{ fontSize: 11, color: colors.buttonText, fontWeight: '700' }}>✕</Text>
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 
   if (dockToKeyboard) {
     return (
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
         {toolbarContent}
@@ -554,5 +749,22 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
+  },
+  colorPaletteGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    paddingVertical: 8,
+    justifyContent: 'center',
+  },
+  colorSwatch: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
   },
 });

@@ -24,9 +24,34 @@ export type FormatCommand =
   | 'code'
   | 'link'
   | 'image'
+  | 'hr'
+  | 'alignLeft'
+  | 'alignCenter'
+  | 'alignRight'
+  | 'task'
   | 'undo'
   | 'redo'
   | 'removeFormat';
+
+export interface SlashCommandPosition {
+  top: number;
+  bottom: number;
+  left: number;
+}
+
+export interface SlashCommandEvent {
+  active: boolean;
+  query?: string;
+  rect?: SlashCommandPosition;
+}
+
+export interface SlashCommandItem {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+  command: FormatCommand | string;
+}
 
 export interface LekhaEditorRef {
   /** Focus the editor */
@@ -47,6 +72,20 @@ export interface LekhaEditorRef {
   insertLink: (url: string, text?: string) => void;
   /** Insert image */
   insertImage: (url: string, alt?: string) => void;
+  /** Insert horizontal divider line */
+  insertHorizontalRule: () => void;
+  /** Set text alignment ('left', 'center', 'right') */
+  setAlignment: (alignment: 'left' | 'center' | 'right') => void;
+  /** Set text foreground color */
+  setColor: (color: string) => void;
+  /** Set text highlight / background color */
+  setHighlight: (color: string) => void;
+  /** Insert interactive task checkbox */
+  insertTaskItem: (text?: string, checked?: boolean) => void;
+  /** Insert structured code block container with copy header */
+  insertCodeBlock: (lang?: string, code?: string) => void;
+  /** Execute a slash command item programmatically */
+  insertSlashCommand: (command: FormatCommand | string) => void;
   /** Get current HTML string */
   getHtml: () => Promise<string>;
   /** Get plain text */
@@ -76,6 +115,10 @@ export interface LekhaEditorProps {
   onStatsChange?: (stats: EditorStats) => void;
   /** Callback fired whenever formatting styles under cursor/selection change */
   onActiveCommandsChange?: (commands: FormatCommand[]) => void;
+  /** Enable the built-in floating slash ('/') command overlay menu (default: true) */
+  enableSlashCommands?: boolean;
+  /** Custom handler for slash command events */
+  onSlashCommand?: (event: SlashCommandEvent) => void;
   /** Theme mode ('light', 'dark', or 'auto'). Defaults to 'light'. */
   theme?: ThemeMode;
   /** Custom CSS string to inject into the editor */
@@ -105,4 +148,8 @@ export interface LekhaToolbarProps {
   onPressLink?: () => void;
   /** Custom image button press handler (e.g., to launch image picker) */
   onPressImage?: () => void;
+  /** Custom color button press handler */
+  onPressColor?: () => void;
+  /** Custom highlight button press handler */
+  onPressHighlight?: () => void;
 }
