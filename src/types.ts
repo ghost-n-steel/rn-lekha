@@ -98,6 +98,10 @@ export interface LekhaEditorRef {
   getActiveCommands: () => FormatCommand[];
   /** Subscribe to active command changes (returns an unsubscribe function) */
   subscribeActiveCommands: (listener: (commands: FormatCommand[]) => void) => () => void;
+  /** Subscribe to editor focus changes */
+  subscribeFocus?: (listener: (focused: boolean) => void) => () => void;
+  /** Subscribe to keyboard visibility and height changes from editor */
+  subscribeKeyboard?: (listener: (visible: boolean, height: number) => void) => () => void;
 }
 
 export interface LekhaEditorProps {
@@ -115,6 +119,10 @@ export interface LekhaEditorProps {
   onStatsChange?: (stats: EditorStats) => void;
   /** Callback fired whenever formatting styles under cursor/selection change */
   onActiveCommandsChange?: (commands: FormatCommand[]) => void;
+  /** Callback fired when editor receives focus */
+  onFocus?: () => void;
+  /** Callback fired when editor loses focus */
+  onBlur?: () => void;
   /** Enable the built-in floating slash ('/') command overlay menu (default: true) */
   enableSlashCommands?: boolean;
   /** Custom handler for slash command events */

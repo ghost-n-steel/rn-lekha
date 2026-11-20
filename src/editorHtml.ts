@@ -192,8 +192,67 @@ export function generateEditorHtml(
 
   <script>
     var editor = document.getElementById('editor');
+    // Focus & Blur Listeners for Native Toolbar Coordination
+    document.addEventListener('focusin', function() {
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'EDITOR_FOCUS' }));
+      }
+    });
+
+    document.addEventListener('focusout', function() {
+      setTimeout(function() {
+        if (!editor.contains(document.activeElement)) {
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'EDITOR_BLUR' }));
+          }
+        }
+      }, 100);
+    });
+
+    editor.addEventListener('focus', function() {
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'EDITOR_FOCUS' }));
+      }
+    }, true);
+
+    editor.addEventListener('blur', function() {
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'EDITOR_BLUR' }));
+      }
+    }, true);
+
+    document.addEventListener('selectionchange', function() {
+      if (editor.contains(document.activeElement)) {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'EDITOR_FOCUS' }));
+        }
+      }
+    });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', function() {
+        var vh = window.visualViewport.height;
+        var wh = window.innerHeight;
+        var diff = wh - vh;
+        var isUp = diff > 80;
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'KEYBOARD_CHANGE',
+            visible: isUp,
+            height: isUp ? diff : 0
+          }));
+        }
+      });
+    }
     var savedRange = null;
     var lastCommandsJson = '';
+
+    try {
+      var savedDoc = window.localStorage.getItem('rn_lekha_doc');
+      if (savedDoc && (!editor.innerHTML || editor.innerHTML === '<p><br></p>' || editor.innerHTML === '<p></p>' || editor.innerHTML === '')) {
+        editor.innerHTML = savedDoc;
+      }
+    } catch (e) {}
 
     function getActiveCommands() {
       var cmds = [];
@@ -269,6 +328,10 @@ export function generateEditorHtml(
       var words = text.trim() ? text.trim().split(/\\s+/).length : 0;
       var chars = text.length;
       var cmds = getActiveCommands();
+
+      try {
+        window.localStorage.setItem('rn_lekha_doc', editor.innerHTML);
+      } catch (e) {}
 
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({
@@ -714,6 +777,9 @@ export function generateEditorHtml(
 
     window.clearEditor = function() {
       editor.innerHTML = '';
+      try {
+        window.localStorage.removeItem('rn_lekha_doc');
+      } catch (e) {}
       notifyChange();
       notifyActiveCommands();
     };
