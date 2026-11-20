@@ -41,6 +41,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       onChangeMarkdown,
       onStatsChange,
       onActiveCommandsChange,
+      onFocus,
+      onBlur,
       enableSlashCommands = true,
       onSlashCommand,
       theme = 'light',
@@ -55,6 +57,20 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const { colors, isDark } = useLekhaTheme(theme);
     const activeCommandsRef = useRef<FormatCommand[]>([]);
     const subscribersRef = useRef<Set<(commands: FormatCommand[]) => void>>(new Set());
+    const focusSubscribersRef = useRef<Set<(focused: boolean) => void>>(new Set());
+    const keyboardSubscribersRef = useRef<Set<(visible: boolean, height: number) => void>>(new Set());
+
+    const notifyKeyboardChange = (visible: boolean, height: number) => {
+      keyboardSubscribersRef.current.forEach((fn) => {
+        try { fn(visible, height); } catch (e) {}
+      });
+    };
+
+    const notifyFocusChange = (focused: boolean) => {
+      focusSubscribersRef.current.forEach((fn) => {
+        try { fn(focused); } catch (e) {}
+      });
+    };
 
     const effectiveInitialContent = initialMarkdown
       ? markdownToHtml(initialMarkdown)
@@ -218,6 +234,18 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         }
       },
       getActiveCommands: () => activeCommandsRef.current,
+      subscribeKeyboard: (listener: (visible: boolean, height: number) => void) => {
+        keyboardSubscribersRef.current.add(listener);
+        return () => {
+          keyboardSubscribersRef.current.delete(listener);
+        };
+      },
+      subscribeFocus: (listener: (focused: boolean) => void) => {
+        focusSubscribersRef.current.add(listener);
+        return () => {
+          focusSubscribersRef.current.delete(listener);
+        };
+      },
       subscribeActiveCommands: (listener: (commands: FormatCommand[]) => void) => {
         subscribersRef.current.add(listener);
         listener(activeCommandsRef.current);
@@ -237,7 +265,15 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const handleMessage = (event: any) => {
       try {
         const data = JSON.parse(event.nativeEvent.data);
-        if (data.type === 'ACTIVE_COMMANDS_CHANGE' && Array.isArray(data.commands)) {
+        if (data.type === 'EDITOR_FOCUS') {
+          notifyFocusChange(true);
+          if (onFocus) onFocus();
+        } else if (data.type === 'EDITOR_BLUR') {
+          notifyFocusChange(false);
+          if (onBlur) onBlur();
+        } else if (data.type === 'KEYBOARD_CHANGE') {
+          notifyFocusChange(!!data.visible);
+        } else if (data.type === 'ACTIVE_COMMANDS_CHANGE' && Array.isArray(data.commands)) {
           updateActiveCommands(data.commands);
         } else if (data.type === 'SLASH_COMMAND') {
           if (enableSlashCommands) {
@@ -279,13 +315,17 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     };
 
     const isEffectiveReadOnly = readOnly || preview;
-    const html = generateEditorHtml(
-      effectiveInitialContent,
-      placeholder,
-      customCss,
-      isEffectiveReadOnly,
-      colors
-    );
+    const initialHtmlRef = useRef<string | null>(null);
+    if (!initialHtmlRef.current) {
+      initialHtmlRef.current = generateEditorHtml(
+        effectiveInitialContent,
+        placeholder,
+        customCss,
+        isEffectiveReadOnly,
+        colors
+      );
+    }
+    const html = initialHtmlRef.current;
     const WebViewComponent = WebView as any;
 
     const filteredSlashItems = slashEvent?.active

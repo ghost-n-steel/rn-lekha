@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Dimensions,
+  Keyboard,
+  useWindowDimensions,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -63,6 +66,68 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
 
   const [colorModalVisible, setColorModalVisible] = useState(false);
   const [highlightModalVisible, setHighlightModalVisible] = useState(false);
+  const [nativeKeyboardHeight, setNativeKeyboardHeight] = useState(0);
+  const [webviewKeyboardHeight, setWebviewKeyboardHeight] = useState(0);
+  const [isNativeKeyboardVisible, setIsNativeKeyboardVisible] = useState(false);
+  const [isWebviewKeyboardVisible, setIsWebviewKeyboardVisible] = useState(false);
+  const [isEditorFocused, setIsEditorFocused] = useState(false);
+  const { height: windowHeight } = useWindowDimensions();
+
+  useEffect(() => {
+    if (!dockToKeyboard) return;
+    const onShow = (e: any) => {
+      setIsNativeKeyboardVisible(true);
+      const h = e?.endCoordinates?.height;
+      if (h && h > 0) {
+        setNativeKeyboardHeight(h);
+      }
+    };
+    const onHide = () => {
+      setIsNativeKeyboardVisible(false);
+      setNativeKeyboardHeight(0);
+    };
+
+    const s1 = Keyboard.addListener('keyboardWillShow', onShow);
+    const s2 = Keyboard.addListener('keyboardDidShow', onShow);
+    const h1 = Keyboard.addListener('keyboardWillHide', onHide);
+    const h2 = Keyboard.addListener('keyboardDidHide', onHide);
+    return () => {
+      s1.remove();
+      s2.remove();
+      h1.remove();
+      h2.remove();
+    };
+  }, [dockToKeyboard]);
+
+  useEffect(() => {
+    if (!dockToKeyboard) return;
+    let unsubFocus: (() => void) | undefined;
+    let unsubKb: (() => void) | undefined;
+    const interval = setInterval(() => {
+      const editor = editorRef?.current;
+      if (editor) {
+        if (typeof editor.subscribeFocus === 'function' && !unsubFocus) {
+          unsubFocus = editor.subscribeFocus((focused: boolean) => {
+            setIsEditorFocused(focused);
+          });
+        }
+        if (typeof (editor as any).subscribeKeyboard === 'function' && !unsubKb) {
+          unsubKb = (editor as any).subscribeKeyboard((visible: boolean, height: number) => {
+            setIsWebviewKeyboardVisible(visible);
+            if (height > 0) setWebviewKeyboardHeight(height);
+          });
+        }
+        if (unsubFocus && unsubKb) {
+          clearInterval(interval);
+        }
+      }
+    }, 100);
+    return () => {
+      clearInterval(interval);
+      if (unsubFocus) unsubFocus();
+      if (unsubKb) unsubKb();
+    };
+  }, [editorRef, dockToKeyboard]);
 
   useEffect(() => {
     if (activeCommandsProp !== undefined) {
@@ -639,13 +704,28 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   );
 
   if (dockToKeyboard) {
+    const isKeyboardVisible = isNativeKeyboardVisible || isWebviewKeyboardVisible;
+    const keyboardHeight = Math.max(nativeKeyboardHeight, webviewKeyboardHeight);
+    const isDockedActive = isKeyboardVisible || isEditorFocused;
+    if (!isDockedActive) {
+      return null;
+    }
+
+    // Directly elevate toolbar above the software keyboard
+    const effectiveHeight = keyboardHeight > 0 ? keyboardHeight : (isKeyboardVisible ? 280 : 0);
+
     return (
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      <View
+        style={[
+          styles.keyboardDockedContainer,
+          {
+            bottom: effectiveHeight,
+            backgroundColor: colors.toolbarBg,
+          },
+        ]}
       >
         {toolbarContent}
-      </KeyboardAvoidingView>
+      </View>
     );
   }
 
@@ -653,6 +733,13 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
 };
 
 const styles = StyleSheet.create({
+  keyboardDockedContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 9999,
+    elevation: 25,
+  },
   toolbarContainer: {
     height: 48,
     borderBottomWidth: 1,

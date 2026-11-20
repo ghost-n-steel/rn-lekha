@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
+  Keyboard,
   Modal,
+  Platform,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -60,9 +62,19 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>('light');
 
   // HTML & Markdown states
-  const [currentHtml, setCurrentHtml] = useState<string>(SAMPLE_DOCUMENT);
+  const [currentHtml, setCurrentHtml] = useState<string>('');
   const [currentMarkdown, setCurrentMarkdown] = useState<string>('');
   const [htmlModalVisible, setHtmlModalVisible] = useState<boolean>(false);
+  const [isKeyboardUp, setIsKeyboardUp] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    const showSub = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setIsKeyboardUp(true));
+    const hideSub = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setIsKeyboardUp(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const isDark = theme === 'dark';
   const bgColor = isDark ? '#09090b' : '#ffffff';
@@ -94,33 +106,22 @@ export default function App() {
           <Text style={[styles.headerSubtitle, { color: subtextColor }]}>Touch-first Rich Text Editor</Text>
         </View>
 
-        {/* Theme Switcher */}
-        <View style={styles.themeRow}>
-          {(['light', 'dark'] as ThemeMode[]).map((mode) => (
-            <TouchableOpacity
-              key={mode}
-              style={[
-                styles.themeBtn,
-                theme === mode && {
-                  backgroundColor: activeColor,
-                  borderColor: isDark ? '#818cf8' : '#4f46e5',
-                },
-                theme !== mode && { borderColor },
-              ]}
-              onPress={() => setTheme(mode)}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.themeBtnText,
-                  { color: theme === mode ? '#ffffff' : subtextColor },
-                ]}
-              >
-                {mode === 'light' ? '☀️ Light' : '🌙 Dark'}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {/* Theme Switcher: Single icon-only button */}
+        <TouchableOpacity
+          style={[
+            styles.themeBtn,
+            {
+              borderColor,
+              backgroundColor: isDark ? '#27272a' : '#f1f5f9',
+            },
+          ]}
+          onPress={() => setTheme(isDark ? 'light' : 'dark')}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.themeBtnText}>
+            {isDark ? '☀️' : '🌙'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* Mode Switcher Tabs: Write | Live Preview | Markdown */}
@@ -199,7 +200,7 @@ export default function App() {
         <LekhaEditor
           ref={editorRef}
           theme={theme}
-          initialContent={SAMPLE_DOCUMENT}
+          initialContent=""
           placeholder="Type here or use markdown: # Heading, - List, > Quote, / Blocks..."
           onChangeHtml={(html) => setCurrentHtml(html)}
           onChangeMarkdown={(md) => setCurrentMarkdown(md)}
@@ -265,22 +266,24 @@ export default function App() {
       )}
 
       {/* Live Metrics & Active Styles Footer */}
-      <View style={[styles.footer, { backgroundColor: headerBg, borderTopColor: borderColor }]}>
-        <Text style={[styles.statsText, { color: subtextColor }]}>
-          {stats.words} words • {stats.chars} characters
-        </Text>
-        {activeCmds.length > 0 && activeTab === 'edit' && (
-          <View style={styles.activePills}>
-            {activeCmds.map((cmd) => (
-              <View key={cmd} style={[styles.activePill, { backgroundColor: isDark ? '#312e81' : '#e0e7ff' }]}>
-                <Text style={[styles.activePillText, { color: isDark ? '#c7d2fe' : '#4338ca' }]}>
-                  {cmd}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
+      {!isKeyboardUp && (
+        <View style={[styles.footer, { backgroundColor: headerBg, borderTopColor: borderColor }]}>
+          <Text style={[styles.statsText, { color: subtextColor }]}>
+            {stats.words} words • {stats.chars} characters
+          </Text>
+          {activeCmds.length > 0 && activeTab === 'edit' && (
+            <View style={styles.activePills}>
+              {activeCmds.map((cmd) => (
+                <View key={cmd} style={[styles.activePill, { backgroundColor: isDark ? '#312e81' : '#e0e7ff' }]}>
+                  <Text style={[styles.activePillText, { color: isDark ? '#c7d2fe' : '#4338ca' }]}>
+                    {cmd}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
 
       {/* HTML Output Modal */}
       <Modal
@@ -336,14 +339,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   themeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   themeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 18,
   },
   tabBar: {
     flexDirection: 'row',
@@ -383,6 +387,7 @@ const styles = StyleSheet.create({
   },
   editorContainer: {
     flex: 1,
+    position: 'relative',
   },
   previewContainer: {
     flex: 1,
