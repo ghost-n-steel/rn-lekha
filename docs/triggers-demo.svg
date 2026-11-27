@@ -1,0 +1,285 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" width="860" height="360" role="img" aria-label="rn-lekha inline slash, mention, and wikilink animated workflow">
+  <defs>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <style>
+    .hdrTitle { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f4f4f5; }
+    .hdrSub { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #a1a1aa; }
+    .stats { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #a1a1aa; }
+    .docText { font: 500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f4f4f5; }
+    .hint { font: 400 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8e8e93; opacity: 0.78; }
+    .secTitle { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8e8e93; }
+    .rowLabel { font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f4f4f5; }
+    .rowMeta { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #8e8e93; }
+    .iconTxt { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #d4d4d8; }
+    .avatarTxt { font: 700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; }
+    .wikiIconTxt { font: 800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #c7d2fe; }
+    .tipText { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f4f4f5; }
+    .footerTxt { font: 500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8e8e93; }
+    .chipMentionTxt { font: 700 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f43f5e; }
+    .chipWikiTxt { font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #c7d2fe; }
+    .codeTxt { font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #93c5fd; }
+
+    @keyframes scene1 {
+      0%, 2% { opacity: 0; }
+      4%, 31% { opacity: 1; }
+      33%, 100% { opacity: 0; }
+    }
+    @keyframes scene2 {
+      0%, 33% { opacity: 0; }
+      35%, 64% { opacity: 1; }
+      66%, 100% { opacity: 0; }
+    }
+    @keyframes scene3 {
+      0%, 66% { opacity: 0; }
+      68%, 97% { opacity: 1; }
+      99%, 100% { opacity: 0; }
+    }
+    @keyframes activeMove {
+      0%, 10% { transform: translateY(0px); }
+      14%, 33% { transform: translateY(34px); }
+      34%, 44% { transform: translateY(0px); }
+      48%, 66% { transform: translateY(34px); }
+      67%, 77% { transform: translateY(0px); }
+      81%, 100% { transform: translateY(34px); }
+    }
+    @keyframes caretPulse {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    @keyframes badgeStage1 {
+      0%, 32% { fill: #3b82f6; }
+      33%, 100% { fill: #3f3f46; }
+    }
+    @keyframes badgeStage2 {
+      0%, 33% { fill: #3f3f46; }
+      34%, 65% { fill: #f43f5e; }
+      66%, 100% { fill: #3f3f46; }
+    }
+    @keyframes badgeStage3 {
+      0%, 66% { fill: #3f3f46; }
+      67%, 99% { fill: #6366f1; }
+      100% { fill: #3f3f46; }
+    }
+
+    .s1 { animation: scene1 9s infinite; }
+    .s2 { animation: scene2 9s infinite; }
+    .s3 { animation: scene3 9s infinite; }
+    .caret { animation: caretPulse 1s steps(1) infinite; }
+    .dot1 { animation: badgeStage1 9s infinite; }
+    .dot2 { animation: badgeStage2 9s infinite; }
+    .dot3 { animation: badgeStage3 9s infinite; }
+    .activeBox { animation: activeMove 9s ease-in-out infinite; }
+  </style>
+
+  <!-- Editor Window Frame -->
+  <rect x="0.5" y="0.5" width="859" height="359" rx="14" fill="#09090b" stroke="#27272a" />
+
+  <!-- App Header -->
+  <rect x="1" y="1" width="858" height="44" rx="14" fill="#18181b" />
+  <rect x="1" y="32" width="858" height="13" fill="#18181b" />
+  <line x1="1" y1="45" x2="859" y2="45" stroke="#27272a" />
+
+  <!-- Brand Dot & Title -->
+  <rect x="18" y="11" width="24" height="24" rx="6" fill="#4f46e5" />
+  <path d="M30 15 L36 23 L32 31 L28 31 L24 23 Z" fill="none" stroke="#ffffff" stroke-width="1.5" />
+  <text x="52" y="23" class="hdrTitle">rn-lekha</text>
+  <text x="52" y="36" class="hdrSub">Notion-style Inline Triggers</text>
+
+  <!-- Stage Indicator Pills in Header -->
+  <g transform="translate(570, 13)">
+    <rect x="0" y="0" width="82" height="22" rx="11" fill="#18181b" stroke="#27272a" />
+    <circle cx="14" cy="11" r="4" class="dot1" />
+    <text x="24" y="15" class="hdrSub">/ Blocks</text>
+
+    <rect x="90" y="0" width="86" height="22" rx="11" fill="#18181b" stroke="#27272a" />
+    <circle cx="104" cy="11" r="4" class="dot2" />
+    <text x="114" y="15" class="hdrSub">@ Member</text>
+
+    <rect x="184" y="0" width="82" height="22" rx="11" fill="#18181b" stroke="#27272a" />
+    <circle cx="198" cy="11" r="4" class="dot3" />
+    <text x="208" y="15" class="hdrSub"># Page</text>
+  </g>
+
+  <!-- Stats Bar -->
+  <rect x="1" y="45" width="858" height="26" fill="#111114" />
+  <line x1="1" y1="71" x2="859" y2="71" stroke="#27272a" />
+  <text x="18" y="62" class="stats">Inline command menu • Dark &amp; Light adaptive • Cross-platform</text>
+
+  <!-- ===================== SCENE 1: SLASH COMMANDS (/) ===================== -->
+  <g class="s1">
+    <text x="34" y="106" class="docText">/</text>
+    <rect x="42" y="91" width="2" height="19" fill="#818cf8" class="caret" />
+    <text x="48" y="106" class="hint">Type to search</text>
+
+    <!-- Dropdown Card -->
+    <g transform="translate(34, 118)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="286" height="194" rx="10" fill="#1f1f22" stroke="#323236" />
+      <text x="14" y="22" class="secTitle">Basic blocks</text>
+
+      <!-- Active Blue Ring -->
+      <rect x="8" y="30" width="270" height="32" rx="7" fill="#2b2b30" stroke="#3b82f6" stroke-width="1.5" class="activeBox" />
+
+      <!-- Row 1 -->
+      <rect x="14" y="34" width="24" height="24" rx="5" fill="#27272a" />
+      <text x="22" y="50" class="iconTxt">T</text>
+      <text x="48" y="50" class="rowLabel">Text</text>
+
+      <!-- Row 2 -->
+      <rect x="14" y="68" width="24" height="24" rx="5" fill="#27272a" />
+      <text x="18" y="84" class="iconTxt">&lt;/&gt;</text>
+      <text x="48" y="84" class="rowLabel">Code block</text>
+      <text x="250" y="84" class="rowMeta">```</text>
+
+      <!-- Row 3 -->
+      <rect x="14" y="102" width="24" height="24" rx="5" fill="#27272a" />
+      <text x="20" y="118" class="iconTxt">H1</text>
+      <text x="48" y="118" class="rowLabel">Heading 1</text>
+      <text x="262" y="118" class="rowMeta">#</text>
+
+      <!-- Row 4 -->
+      <rect x="14" y="136" width="24" height="24" rx="5" fill="#27272a" />
+      <text x="21" y="152" class="iconTxt">☑</text>
+      <text x="48" y="152" class="rowLabel">To-do list</text>
+      <text x="258" y="152" class="rowMeta">[]</text>
+
+      <!-- Footer -->
+      <line x1="0" y1="166" x2="286" y2="166" stroke="#323236" />
+      <text x="14" y="184" class="footerTxt">Close menu</text>
+      <text x="252" y="184" class="footerTxt">esc</text>
+    </g>
+
+    <!-- Side Tooltip -->
+    <g transform="translate(328, 182)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="186" height="44" rx="8" fill="#1f1f22" stroke="#323236" />
+      <text x="12" y="19" class="tipText">Write code with syntax</text>
+      <text x="12" y="34" class="tipText">highlighting (12 langs)</text>
+    </g>
+
+    <!-- Result Preview Card on Right -->
+    <g transform="translate(552, 118)">
+      <text x="0" y="-10" class="secTitle">Result on Enter →</text>
+      <rect x="0" y="0" width="274" height="108" rx="8" fill="#141416" stroke="#2e2e33" />
+      <rect x="0" y="0" width="274" height="30" rx="8" fill="#1c1c20" />
+      <text x="12" y="19" class="codeTxt">&lt;/&gt; TYPESCRIPT</text>
+      <text x="220" y="19" class="secTitle">Copy ✕</text>
+      <text x="14" y="58" class="codeTxt">const editor = "rn-lekha";</text>
+      <text x="14" y="80" class="hdrSub">// 12 languages + Copy button</text>
+    </g>
+  </g>
+
+  <!-- ===================== SCENE 2: MENTION MEMBER (@) ===================== -->
+  <g class="s2">
+    <text x="34" y="106" class="docText">@</text>
+    <rect x="49" y="91" width="2" height="19" fill="#f43f5e" class="caret" />
+    <text x="55" y="106" class="hint">Type to search</text>
+
+    <g transform="translate(34, 118)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="286" height="194" rx="10" fill="#1f1f22" stroke="#323236" />
+      <text x="14" y="22" class="secTitle">Mention member</text>
+
+      <rect x="8" y="30" width="270" height="32" rx="7" fill="#2b2b30" stroke="#3b82f6" stroke-width="1.5" class="activeBox" />
+
+      <circle cx="26" cy="46" r="12" fill="#f43f5e" />
+      <text x="19" y="50" class="avatarTxt">AR</text>
+      <text x="48" y="50" class="rowLabel">Alex Rivera</text>
+      <text x="210" y="50" class="rowMeta">Architect</text>
+
+      <circle cx="26" cy="80" r="12" fill="#f43f5e" />
+      <text x="19" y="84" class="avatarTxt">SC</text>
+      <text x="48" y="84" class="rowLabel">Sarah Chen</text>
+      <text x="224" y="84" class="rowMeta">Design</text>
+
+      <circle cx="26" cy="114" r="12" fill="#f43f5e" />
+      <text x="19" y="118" class="avatarTxt">DK</text>
+      <text x="48" y="118" class="rowLabel">David Kim</text>
+      <text x="214" y="118" class="rowMeta">Frontend</text>
+
+      <circle cx="26" cy="148" r="12" fill="#f43f5e" />
+      <text x="19" y="152" class="avatarTxt">ER</text>
+      <text x="48" y="152" class="rowLabel">Elena Rostova</text>
+      <text x="212" y="152" class="rowMeta">QA Lead</text>
+
+      <line x1="0" y1="166" x2="286" y2="166" stroke="#323236" />
+      <text x="14" y="184" class="footerTxt">Close menu</text>
+      <text x="252" y="184" class="footerTxt">esc</text>
+    </g>
+
+    <g transform="translate(328, 182)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="186" height="44" rx="8" fill="#1f1f22" stroke="#323236" />
+      <text x="12" y="19" class="tipText">Mention @Sarah Chen</text>
+      <text x="12" y="34" class="tipText">(Product Design)</text>
+    </g>
+
+    <g transform="translate(552, 118)">
+      <text x="0" y="-10" class="secTitle">Result on Enter →</text>
+      <rect x="0" y="0" width="274" height="72" rx="8" fill="#141416" stroke="#2e2e33" />
+      <text x="14" y="30" class="hdrSub">Assigned review to</text>
+      <rect x="132" y="14" width="106" height="24" rx="12" fill="#27272a" stroke="#3f3f46" />
+      <text x="144" y="30" class="chipMentionTxt">@Sarah Chen</text>
+      <text x="14" y="56" class="hdrSub">Interactive onMentionPress chip</text>
+    </g>
+  </g>
+
+  <!-- ===================== SCENE 3: LINK NOTE / PAGE (# / [[) ===================== -->
+  <g class="s3">
+    <text x="34" y="106" class="docText">#</text>
+    <rect x="45" y="91" width="2" height="19" fill="#6366f1" class="caret" />
+    <text x="51" y="106" class="hint">Type to search</text>
+
+    <g transform="translate(34, 118)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="286" height="194" rx="10" fill="#1f1f22" stroke="#323236" />
+      <text x="14" y="22" class="secTitle">Link note / page</text>
+
+      <rect x="8" y="30" width="270" height="32" rx="7" fill="#2b2b30" stroke="#3b82f6" stroke-width="1.5" class="activeBox" />
+
+      <rect x="14" y="34" width="24" height="24" rx="5" fill="#1e1b4b" />
+      <text x="23" y="50" class="wikiIconTxt">#</text>
+      <text x="48" y="50" class="rowLabel">Product Roadmap</text>
+      <text x="218" y="50" class="rowMeta">Planning</text>
+
+      <rect x="14" y="68" width="24" height="24" rx="5" fill="#1e1b4b" />
+      <text x="23" y="84" class="wikiIconTxt">#</text>
+      <text x="48" y="84" class="rowLabel">Design System</text>
+      <text x="226" y="84" class="rowMeta">Design</text>
+
+      <rect x="14" y="102" width="24" height="24" rx="5" fill="#1e1b4b" />
+      <text x="23" y="118" class="wikiIconTxt">#</text>
+      <text x="48" y="118" class="rowLabel">Architecture Spec</text>
+      <text x="220" y="118" class="rowMeta">Eng</text>
+
+      <rect x="14" y="136" width="24" height="24" rx="5" fill="#1e1b4b" />
+      <text x="23" y="152" class="wikiIconTxt">#</text>
+      <text x="48" y="152" class="rowLabel">Sprint Review</text>
+      <text x="218" y="152" class="rowMeta">Meetings</text>
+
+      <line x1="0" y1="166" x2="286" y2="166" stroke="#323236" />
+      <text x="14" y="184" class="footerTxt">Close menu</text>
+      <text x="252" y="184" class="footerTxt">esc</text>
+    </g>
+
+    <g transform="translate(328, 182)" filter="url(#cardShadow)">
+      <rect x="0" y="0" width="186" height="44" rx="8" fill="#1f1f22" stroke="#323236" />
+      <text x="12" y="19" class="tipText">Link note / page:</text>
+      <text x="12" y="34" class="tipText">Design System (Design)</text>
+    </g>
+
+    <g transform="translate(552, 118)">
+      <text x="0" y="-10" class="secTitle">Result on Enter →</text>
+      <rect x="0" y="0" width="274" height="72" rx="8" fill="#141416" stroke="#2e2e33" />
+      <text x="14" y="30" class="hdrSub">See</text>
+      <rect x="44" y="14" width="134" height="24" rx="6" fill="#1e1b4b" stroke="#3730a3" />
+      <text x="54" y="30" class="chipWikiTxt"># Design System</text>
+      <text x="14" y="56" class="hdrSub">Supports # or [[ triggers</text>
+    </g>
+  </g>
+
+  <!-- Bottom Toolbar Strip -->
+  <rect x="1" y="322" width="858" height="37" rx="14" fill="#18181b" />
+  <rect x="1" y="322" width="858" height="12" fill="#18181b" />
+  <line x1="1" y1="322" x2="859" y2="322" stroke="#27272a" />
+  <text x="24" y="345" class="hdrSub">Toolbar:  ↶  ↷   B   I   U   &lt;/&gt;   ☑   🔗   Aa   S   •   1.   ❞   →|   |←   [&lt;/&gt;]   [ℹ]   [▶]   [🔖]   [▶YT]   [@]   [#]</text>
+</svg>

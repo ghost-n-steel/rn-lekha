@@ -1,7 +1,6 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Alert,
-  FlatList,
   Linking,
   Modal,
   Platform,
@@ -32,8 +31,6 @@ import {
 import type {
   EditorStats,
   LekhaEditorProps,
-  MentionItem,
-  WikiLinkItem,
 } from './types';
 
 const ICON_CODEBLOCK = require('./assets/icons/codeblock.png');
@@ -44,21 +41,6 @@ const ICON_YOUTUBE = require('./assets/icons/youtube.png');
 const ICON_MENTION = require('./assets/icons/mention.png');
 const ICON_WIKILINK = require('./assets/icons/wikilink.png');
 
-const BlockBadge: React.FC<{ badge: string; color?: string; isDark: boolean }> = ({
-  badge,
-  color,
-  isDark,
-}) => {
-  const badgeBg = isDark ? '#27272a' : '#f1f5f9';
-  const badgeBorder = isDark ? '#3f3f46' : '#cbd5e1';
-  const badgeColor = color || (isDark ? '#e4e4f7' : '#09090b');
-
-  return (
-    <View style={[styles.badgeContainer, { backgroundColor: badgeBg, borderColor: badgeBorder }]}>
-      <Text style={[styles.badgeText, { color: badgeColor }]}>{badge}</Text>
-    </View>
-  );
-};
 
 const ModalCloseButton: React.FC<{ onPress: () => void; isDark: boolean }> = ({
   onPress,
@@ -159,16 +141,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   // Live word & character metrics
   const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
 
-  // Mention Menu (@)
-  const [mentionVisible, setMentionVisible] = useState(false);
-  const [mentionQuery, setMentionQuery] = useState('');
-  const mentionManualRef = useRef(false);
-
-  // WikiLink Menu ([[)
-  const [wikiVisible, setWikiVisible] = useState(false);
-  const [wikiQuery, setWikiQuery] = useState('');
-  const wikiManualRef = useRef(false);
-
   // Modals for YouTube Embed and Web Bookmark
   const [videoModalVisible, setVideoModalVisible] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
@@ -197,17 +169,33 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     }
   }, [isDark, isMobile, placeholder, editor]);
 
+  // Sync custom mentions & wikiLinks suggestions to the inline menu runtime
+  const applySuggestions = useCallback(() => {
+    editor.injectJS?.(`
+      if (window.tiptapSetSuggestions) {
+        window.tiptapSetSuggestions(${JSON.stringify({ mentions, wikiLinks })});
+      }
+      true;
+    `);
+  }, [editor, mentions, wikiLinks]);
+
   useEffect(() => {
-    const timer = setTimeout(applyTheme, 150);
+    const timer = setTimeout(() => {
+      applyTheme();
+      applySuggestions();
+    }, 150);
     return () => clearTimeout(timer);
-  }, [applyTheme]);
+  }, [applyTheme, applySuggestions]);
 
   // Central processor for messages from TipTap web runtime
   const processEditorData = useCallback(
     (data: any) => {
       if (!data || !data.type) return;
 
-      if (data.type === 'EDITOR_STATS') {
+      if (data.type === 'EDITOR_READY') {
+        applyTheme();
+        applySuggestions();
+      } else if (data.type === 'EDITOR_STATS') {
         const nextStats: EditorStats = {
           words: data.words || 0,
           chars: data.chars || 0,
@@ -218,16 +206,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         setBookmarkModalVisible(true);
       } else if (data.type === 'OPEN_YOUTUBE_MODAL') {
         setVideoModalVisible(true);
-      } else if (data.type === 'MENTION_TRIGGER') {
-        mentionManualRef.current = false;
-        setMentionQuery(data.query || '');
-        setMentionVisible(true);
-        setWikiVisible(false);
-      } else if (data.type === 'WIKILINK_TRIGGER') {
-        wikiManualRef.current = false;
-        setWikiQuery(data.query || '');
-        setWikiVisible(true);
-        setMentionVisible(false);
       } else if (data.type === 'WIKILINK_CLICK') {
         if (onWikiLinkPress) {
           onWikiLinkPress({ title: data.title, pageId: data.pageId });
@@ -246,16 +224,9 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         } else {
           Linking.openURL(data.url).catch(() => {});
         }
-      } else if (data.type === 'CLOSE_TRIGGERS') {
-        if (!mentionManualRef.current) {
-          setMentionVisible(false);
-        }
-        if (!wikiManualRef.current) {
-          setWikiVisible(false);
-        }
       }
     },
-    [onMentionPress, onStatsChange, onWikiLinkPress]
+    [applySuggestions, applyTheme, onMentionPress, onStatsChange, onWikiLinkPress]
   );
 
   // Handle messages from Mobile WebView
@@ -353,27 +324,23 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     handleCloseBookmarkModal();
   };
 
-  const handleSelectMention = (item: MentionItem) => {
+  const handleOpenMentionMenu = useCallback(() => {
     editor.injectJS?.(`
-      if (window.tiptapInsertMention) {
-        window.tiptapInsertMention(${JSON.stringify({ id: item.id, name: item.name })});
+      if (window.tiptapOpenMentionMenu) {
+        window.tiptapOpenMentionMenu();
       }
       true;
     `);
-    mentionManualRef.current = false;
-    setMentionVisible(false);
-  };
+  }, [editor]);
 
-  const handleSelectWikiLink = (item: WikiLinkItem) => {
+  const handleOpenWikiLinkMenu = useCallback(() => {
     editor.injectJS?.(`
-      if (window.tiptapInsertWikiLink) {
-        window.tiptapInsertWikiLink(${JSON.stringify(item.title)}, ${JSON.stringify(item.pageId)});
+      if (window.tiptapOpenWikiLinkMenu) {
+        window.tiptapOpenWikiLinkMenu();
       }
       true;
     `);
-    wikiManualRef.current = false;
-    setWikiVisible(false);
-  };
+  }, [editor]);
 
   // Heading sub-toolbar items (Aa): H1, H2, H3
   const lekhaHeadingItems: ToolbarItem[] = useMemo(
@@ -551,42 +518,23 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         label: 'YouTube',
       },
       {
-        onPress: () => () => {
-          mentionManualRef.current = true;
-          setMentionQuery('');
-          setMentionVisible(true);
-        },
+        onPress: () => () => handleOpenMentionMenu(),
         active: () => false,
         disabled: () => false,
         image: () => ICON_MENTION,
         label: 'Mention',
       },
       {
-        onPress: () => () => {
-          wikiManualRef.current = true;
-          setWikiQuery('');
-          setWikiVisible(true);
-        },
+        onPress: () => () => handleOpenWikiLinkMenu(),
         active: () => false,
         disabled: () => false,
         image: () => ICON_WIKILINK,
         label: 'Internal Note Link',
       },
     ],
-    [handleInsertCodeBlock, handleInsertCallout, handleInsertToggle]
+    [handleInsertCodeBlock, handleInsertCallout, handleInsertToggle, handleOpenMentionMenu, handleOpenWikiLinkMenu]
   );
 
-  const filteredMentions = mentions.filter(
-    (m) =>
-      m.name.toLowerCase().includes(mentionQuery.toLowerCase()) ||
-      m.role.toLowerCase().includes(mentionQuery.toLowerCase())
-  );
-
-  const filteredWikiLinks = wikiLinks.filter(
-    (w) =>
-      w.title.toLowerCase().includes(wikiQuery.toLowerCase()) ||
-      w.category.toLowerCase().includes(wikiQuery.toLowerCase())
-  );
 
   return (
     <View style={[styles.container, { backgroundColor: bgColor }]}>
@@ -620,107 +568,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         </View>
       </EditorKeyboardAvoidingView>
 
-      {/* Mention Menu Modal (@) */}
-      <Modal
-        visible={mentionVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          mentionManualRef.current = false;
-          setMentionVisible(false);
-        }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
-              <View style={styles.modalHeaderLeft}>
-                <BlockBadge badge="@" color="#f43f5e" isDark={isDark} />
-                <Text style={[styles.modalTitle, { color: textColor }]}>Mention Member</Text>
-              </View>
-              <ModalCloseButton
-                onPress={() => {
-                  mentionManualRef.current = false;
-                  setMentionVisible(false);
-                }}
-                isDark={isDark}
-              />
-            </View>
-
-            <FlatList
-              data={filteredMentions}
-              keyExtractor={(item) => item.id}
-              style={{ maxHeight: 280 }}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.menuItem, { borderBottomColor: borderColor }]}
-                  onPress={() => handleSelectMention(item)}
-                >
-                  <View style={styles.menuItemLeft}>
-                    <View style={[styles.avatarCircle, { backgroundColor: '#f43f5e' }]}>
-                      <Text style={styles.avatarInitials}>{item.initials}</Text>
-                    </View>
-                    <View style={styles.menuItemTextCol}>
-                      <Text style={[styles.menuItemLabel, { color: textColor }]}>{item.name}</Text>
-                      <Text style={[styles.menuItemDesc, { color: subtextColor }]}>{item.role}</Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              )}
-            />
-          </View>
-        </View>
-      </Modal>
-
-      {/* WikiLink Menu Modal ([[) */}
-      <Modal
-        visible={wikiVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          wikiManualRef.current = false;
-          setWikiVisible(false);
-        }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
-              <View style={styles.modalHeaderLeft}>
-                <BlockBadge badge="#" color="#6366f1" isDark={isDark} />
-                <Text style={[styles.modalTitle, { color: textColor }]}>Link Note / Page</Text>
-              </View>
-              <ModalCloseButton
-                onPress={() => {
-                  wikiManualRef.current = false;
-                  setWikiVisible(false);
-                }}
-                isDark={isDark}
-              />
-            </View>
-
-            <FlatList
-              data={filteredWikiLinks}
-              keyExtractor={(item) => item.id}
-              style={{ maxHeight: 280 }}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.menuItem, { borderBottomColor: borderColor }]}
-                  onPress={() => handleSelectWikiLink(item)}
-                >
-                  <View style={styles.menuItemLeft}>
-                    <BlockBadge badge="#" color="#6366f1" isDark={isDark} />
-                    <View style={styles.menuItemTextCol}>
-                      <Text style={[styles.menuItemLabel, { color: textColor }]}>{item.title}</Text>
-                      <Text style={[styles.menuItemDesc, { color: subtextColor }]}>{item.category}</Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              )}
-            />
-          </View>
-        </View>
-      </Modal>
 
       {/* YouTube URL Modal */}
       <Modal visible={videoModalVisible} transparent animationType="fade" onRequestClose={handleCloseYoutubeModal}>
@@ -838,35 +685,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-  },
-  modalHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  modalTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
   modalCloseBtn: {
     width: 28,
     height: 28,
@@ -879,55 +697,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 15,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-  },
-  menuItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  menuItemTextCol: {
-    flex: 1,
-  },
-  menuItemLabel: {
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  menuItemDesc: {
-    fontSize: 11.5,
-    marginTop: 2,
-  },
-  avatarCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  badgeContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '800',
   },
   inputModalCard: {
     width: '100%',
