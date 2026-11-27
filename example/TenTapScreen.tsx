@@ -54,7 +54,7 @@ const BlockBadge: React.FC<{ badge: string; color?: string; isDark: boolean }> =
 }) => {
   const badgeBg = isDark ? '#27272a' : '#f1f5f9';
   const badgeBorder = isDark ? '#3f3f46' : '#cbd5e1';
-  const badgeColor = color || (isDark ? '#e4e4e7' : '#09090b');
+  const badgeColor = color || (isDark ? '#e4e4f7' : '#09090b');
 
   return (
     <View style={[styles.badgeContainer, { backgroundColor: badgeBg, borderColor: badgeBorder }]}>
@@ -72,7 +72,7 @@ export const TenTapScreen: React.FC<TenTapScreenProps> = ({ isDark = false }) =>
   const borderColor = isDark ? '#27272a' : '#e2e8f0';
   const activeColor = isDark ? '#4338ca' : '#6366f1';
 
-  // Notion-style single-row toolbar theme
+  // Notion-style single-row toolbar theme (shared seamlessly across Web & Mobile)
   const theme = useMemo(() => {
     const base = isDark ? darkEditorTheme : defaultEditorTheme;
     return {
@@ -81,16 +81,17 @@ export const TenTapScreen: React.FC<TenTapScreenProps> = ({ isDark = false }) =>
         ...base.toolbar,
         toolbarBody: {
           ...base.toolbar.toolbarBody,
+          flex: 1,
           height: 46,
+          minHeight: 46,
           backgroundColor: isDark ? '#18181b' : '#ffffff',
-          borderTopWidth: 1,
+          borderTopWidth: 0,
           borderBottomWidth: 0,
-          borderTopColor: isDark ? '#27272a' : '#e2e8f0',
           paddingHorizontal: 4,
         },
         toolbarButton: {
           ...base.toolbar.toolbarButton,
-          paddingHorizontal: 5,
+          paddingHorizontal: 6,
           height: 46,
           backgroundColor: isDark ? '#18181b' : '#ffffff',
           alignItems: 'center' as const,
@@ -341,7 +342,25 @@ export const TenTapScreen: React.FC<TenTapScreenProps> = ({ isDark = false }) =>
     setWikiVisible(false);
   };
 
-  // Unified Notion-style Single-Row Toolbar Items (No '/ Blocks' button on toolbar)
+  // Heading sub-toolbar items (Aa): H1, H2, H3 only (H4-H6 removed)
+  const notionHeadingItems: ToolbarItem[] = useMemo(() => [
+    {
+      onPress: ({ setToolbarContext }) => () => setToolbarContext(ToolbarContext.Main),
+      active: () => false,
+      disabled: () => false,
+      image: () => Images.close,
+      label: 'Close headings',
+    },
+    ...([1, 2, 3] as const).map((level): ToolbarItem => ({
+      onPress: ({ editor: ed }) => () => ed.toggleHeading(level),
+      active: ({ editorState }) => editorState.headingLevel === level,
+      disabled: ({ editorState }) => !editorState.canToggleHeading,
+      image: () => Images[`h${level}`],
+      label: `Heading ${level}`,
+    })),
+  ], []);
+
+  // Unified Notion-style Single-Row Toolbar Items (Same row on Web & Mobile)
   const notionToolbarItems: ToolbarItem[] = useMemo(() => [
     {
       onPress: ({ editor: ed }) => () => ed.undo(),
@@ -655,15 +674,27 @@ export const TenTapScreen: React.FC<TenTapScreenProps> = ({ isDark = false }) =>
         </View>
       </View>
 
-      {/* 2. Main 10Tap RichText Editor */}
-      <View style={styles.editorContainer}>
-        <RichText
-          editor={editor}
-          style={[styles.richText, { backgroundColor: bgColor }]}
-          onMessage={handleWebViewMessage}
-          exclusivelyUseCustomOnMessage={false}
-        />
-      </View>
+      {/* 2. Main 10Tap Editor + Unified Bottom Toolbar wrapped inside EditorKeyboardAvoidingView */}
+      <EditorKeyboardAvoidingView style={styles.keyboardAvoiding}>
+        <View style={styles.editorContainer}>
+          <RichText
+            editor={editor}
+            style={[styles.richText, { backgroundColor: bgColor }]}
+            onMessage={handleWebViewMessage}
+            exclusivelyUseCustomOnMessage={false}
+          />
+        </View>
+
+        {/* flexDirection: 'row' ensures Mobile FlatList Toolbar fills width without collapsing height */}
+        <View style={[styles.toolbarRow, { backgroundColor: cardBg, borderTopColor: borderColor }]}>
+          <Toolbar
+            editor={editor}
+            hidden={false}
+            items={notionToolbarItems}
+            headingItems={notionHeadingItems}
+          />
+        </View>
+      </EditorKeyboardAvoidingView>
 
       {/* 3. Slash Command Dropdown Menu (/ - Web only) */}
       {!isMobile && (
@@ -853,17 +884,15 @@ export const TenTapScreen: React.FC<TenTapScreenProps> = ({ isDark = false }) =>
           </View>
         </TouchableOpacity>
       </Modal>
-
-      {/* 8. Single Unified Notion-Style Keyboard Avoiding Toolbar */}
-      <EditorKeyboardAvoidingView style={[styles.bottomContainer, { backgroundColor: cardBg, borderTopColor: borderColor }]}>
-        <Toolbar editor={editor} hidden={false} items={notionToolbarItems} />
-      </EditorKeyboardAvoidingView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+  keyboardAvoiding: {
     flex: 1,
   },
   statsBar: {
@@ -887,8 +916,11 @@ const styles = StyleSheet.create({
   richText: {
     flex: 1,
   },
-  bottomContainer: {
-    borderTopWidth: 0,
+  toolbarRow: {
+    flexDirection: 'row',
+    width: '100%',
+    minHeight: 46,
+    borderTopWidth: 1,
   },
   modalBackdrop: {
     flex: 1,

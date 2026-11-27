@@ -388,8 +388,14 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       padding: 12px 14px !important;
       background: transparent !important;
       overflow-x: auto !important;
+      white-space: pre-wrap !important;
+      word-break: normal !important;
+      overflow-wrap: break-word !important;
+      min-height: 44px;
+      cursor: text;
     }
 
+    /* Keep code inline inside block <pre> so Android/iOS contenteditable Enter inserts newlines cleanly */
     .code-block-wrapper code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
       font-size: 13.5px !important;
@@ -397,8 +403,10 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       color: ${text} !important;
       background: transparent !important;
       padding: 0 !important;
-      display: block !important;
       border-radius: 0 !important;
+      white-space: pre-wrap !important;
+      word-break: normal !important;
+      overflow-wrap: break-word !important;
     }
 
     /* Placeholder inside empty code block */

@@ -67,8 +67,22 @@ const attachRemoveHandler = (
 
 // 2. Custom TipTap Node: CodeBlock with Language Dropdown, Copy Button, and ✕ Close Button
 export const CustomCodeBlock = CodeBlockLowlight.extend({
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      'Shift-Enter': () => {
+        if (!this.editor.isActive(this.name)) {
+          return false;
+        }
+        return this.editor.commands.newlineInCode();
+      },
+    };
+  },
+
   addNodeView() {
     return ({ node, editor, getPos }) => {
+      let currentNode = node;
+
       const dom = document.createElement('div');
       dom.className = 'code-block-wrapper';
 
@@ -92,11 +106,20 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
         const opt = document.createElement('option');
         opt.value = lang;
         opt.textContent = lang.toUpperCase();
-        if (lang === (node.attrs.language || 'typescript')) opt.selected = true;
+        if (lang === (currentNode.attrs.language || 'typescript')) opt.selected = true;
         select.appendChild(opt);
       });
+
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      const initialLang = currentNode.attrs.language || 'typescript';
+      code.className = `language-${initialLang}`;
+      pre.appendChild(code);
+
       select.addEventListener('change', (e) => {
         e.stopPropagation();
+        const nextLang = select.value;
+        code.className = `language-${nextLang}`;
         if (typeof getPos === 'function') {
           const pos = getPos();
           if (typeof pos === 'number') {
@@ -104,9 +127,37 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
             if (liveNode) {
               const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
                 ...liveNode.attrs,
-                language: select.value,
+                language: nextLang,
               });
               editor.view.dispatch(tr);
+
+              // Release <select> focus and place/keep cursor inside this codeBlock so Enter/typing work immediately
+              select.blur();
+              const { from, to } = editor.state.selection;
+              const startPos = pos + 1;
+              const endPos = pos + 1 + liveNode.content.size;
+              const insideBlock = from >= startPos && to <= endPos;
+              setTimeout(() => {
+                try {
+                  if (insideBlock) {
+                    editor.commands.focus();
+                  } else {
+                    editor.chain().focus().setTextSelection(endPos).run();
+                  }
+                } catch (_) {}
+              }, 0);
+            }
+          }
+        }
+      });
+
+      pre.addEventListener('click', (e) => {
+        if (e.target === pre && typeof getPos === 'function') {
+          const pos = getPos();
+          if (typeof pos === 'number') {
+            const liveNode = editor.state.doc.nodeAt(pos);
+            if (liveNode) {
+              editor.chain().focus().setTextSelection(pos + 1 + liveNode.content.size).run();
             }
           }
         }
@@ -127,7 +178,7 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
         e.stopPropagation();
         const pos = typeof getPos === 'function' ? getPos() : undefined;
         const liveNode = typeof pos === 'number' ? editor.state.doc.nodeAt(pos) : null;
-        const text = liveNode ? liveNode.textContent : node.textContent;
+        const text = liveNode ? liveNode.textContent : currentNode.textContent;
         if (navigator.clipboard) {
           navigator.clipboard.writeText(text);
           copyBtn.textContent = 'Copied!';
@@ -142,17 +193,13 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
       removeBtn.type = 'button';
       removeBtn.textContent = '✕';
       removeBtn.title = 'Remove code block';
-      attachRemoveHandler(removeBtn, editor, getPos, node);
+      attachRemoveHandler(removeBtn, editor, getPos, currentNode);
 
       right.appendChild(copyBtn);
       right.appendChild(removeBtn);
 
       header.appendChild(left);
       header.appendChild(right);
-
-      const pre = document.createElement('pre');
-      const code = document.createElement('code');
-      pre.appendChild(code);
 
       dom.appendChild(header);
       dom.appendChild(pre);
@@ -165,8 +212,11 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
           return Boolean(target && (target.closest('.code-block-header') || target.closest('.block-close-btn')));
         },
         update(updatedNode) {
-          if (updatedNode.type !== node.type) return false;
-          select.value = updatedNode.attrs.language || 'typescript';
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          const lang = updatedNode.attrs.language || 'typescript';
+          select.value = lang;
+          code.className = `language-${lang}`;
           return true;
         },
       };
@@ -666,6 +716,22 @@ export const AdvancedEditor: React.FC = () => {
 
     (window as any).tiptapEditor = editor;
 
+    // Helper: Focus inside the codeBlock immediately preceding the trailing paragraph
+    const focusInsertedCodeBlock = (chain: any) =>
+      chain.command(({ tr, commands }: any) => {
+        const { $from } = tr.selection;
+        if ($from.depth > 0) {
+          const prevPos = $from.before($from.depth) - 1;
+          if (prevPos > 0) {
+            const resolved = tr.doc.resolve(prevPos);
+            if (resolved.parent.type.name === 'codeBlock') {
+              return commands.setTextSelection(prevPos);
+            }
+          }
+        }
+        return true;
+      });
+
     // Helper: Delete trigger text cleanly using ProseMirror state (works even when modal stole focus)
     const getTriggerRange = (triggerChar: string) => {
       const { state } = editor;
@@ -722,10 +788,12 @@ export const AdvancedEditor: React.FC = () => {
           chain.toggleBlockquote().run();
           break;
         case 'code':
-          chain.insertContent([
-            { type: 'codeBlock', attrs: { language: 'typescript' } },
-            { type: 'paragraph' },
-          ]).run();
+          focusInsertedCodeBlock(
+            chain.insertContent([
+              { type: 'codeBlock', attrs: { language: 'typescript' } },
+              { type: 'paragraph' },
+            ])
+          ).run();
           break;
         case 'callout':
           chain.insertContent([
@@ -778,19 +846,20 @@ export const AdvancedEditor: React.FC = () => {
         .run();
     };
 
-    // Helper: Insert CodeBlock
+    // Helper: Insert CodeBlock and place cursor directly inside it
     (window as any).tiptapInsertCodeBlock = (language: string = 'typescript') => {
-      editor
-        .chain()
-        .focus()
-        .insertContent([
-          {
-            type: 'codeBlock',
-            attrs: { language },
-          },
-          { type: 'paragraph' },
-        ])
-        .run();
+      focusInsertedCodeBlock(
+        editor
+          .chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'codeBlock',
+              attrs: { language },
+            },
+            { type: 'paragraph' },
+          ])
+      ).run();
     };
 
     // Helper: Insert Callout
