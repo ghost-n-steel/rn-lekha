@@ -1,12 +1,12 @@
 {
   "name": "rn-lekha-example",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html"
+    "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html ../src/editorHtml.js"
   },
   "dependencies": {
     "@10play/react-native-web-webview": "^0.0.3",

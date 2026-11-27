@@ -1,9 +1,10 @@
 {
   "expo": {
-    "name": "rn-lekha Example",
-    "slug": "rn-lekha-example",
-    "version": "1.0.0",
+    "name": "rn-lekha",
+    "slug": "rn-lekha",
+    "version": "2.0.0",
     "orientation": "portrait",
+    "icon": "./assets/rn-lekha-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true

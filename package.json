@@ -1,12 +1,17 @@
 {
   "name": "rn-lekha",
-  "version": "1.0.0",
-  "description": "Cross-platform rich text editor for React Native with desktop-grade formatting, touch ribbon, dark mode, and markdown support.",
+  "version": "2.0.0",
+  "description": "Cross-platform Notion-style rich text editor library for React Native (iOS, Android & Web).",
   "main": "lib/index.js",
+  "react-native": "src/index.ts",
   "types": "lib/index.d.ts",
+  "files": [
+    "src",
+    "lib"
+  ],
   "scripts": {
-    "build": "tsc",
-    "prepublishOnly": "tsc"
+    "build": "tsc && node -e \"const fs=require('fs'),path=require('path');fs.mkdirSync('lib/assets/icons',{recursive:true});for(const f of fs.readdirSync('src/assets/icons'))fs.copyFileSync(path.join('src/assets/icons',f),path.join('lib/assets/icons',f));fs.copyFileSync('src/editorHtml.js','lib/editorHtml.js');fs.copyFileSync('src/editorHtml.d.ts','lib/editorHtml.d.ts');\"",
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -16,7 +21,7 @@
     "react-native",
     "rich-text-editor",
     "wysiwyg",
-    "markdown",
+    "tiptap",
     "notion",
     "expo",
     "ios",
@@ -30,11 +35,13 @@
   },
   "homepage": "https://github.com/ghost-n-steel/rn-lekha#readme",
   "peerDependencies": {
+    "@10play/tentap-editor": "^1.1.0",
     "react": ">=18.0.0",
     "react-native": ">=0.70.0",
     "react-native-webview": ">=11.0.0"
   },
   "devDependencies": {
+    "@10play/tentap-editor": "^1.1.0",
     "@types/react": "~19.3.0",
     "react": "^19.3.0",
     "react-native": "^0.88.1",

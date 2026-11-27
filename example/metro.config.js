@@ -17,21 +17,22 @@ config.resolver.nodeModulesPaths = [
 // Block the root node_modules directory so duplicate react/react-native runtimes are never bundled
 const rootNodeModulesEscaped = path
   .resolve(workspaceRoot, 'node_modules')
-  .replace(/[/\\\\]/g, '[/\\\\\\\\]');
+  .replace(/[/\\\\]/g, '[/\\\\\\\\\\\\\\\\]');
 
 config.resolver.blockList = [
-  new RegExp(`^${rootNodeModulesEscaped}[/\\\\\\\\].*`),
+  new RegExp(`^${rootNodeModulesEscaped}[/\\\\\\\\\\\\\\\\].*`),
 ];
 
 // Force single instance of core libraries
 config.resolver.extraNodeModules = {
   'rn-lekha': path.resolve(workspaceRoot, 'src'),
+  '@10play/tentap-editor': path.resolve(projectRoot, 'node_modules/@10play/tentap-editor'),
   react: path.resolve(projectRoot, 'node_modules/react'),
   'react-native': path.resolve(projectRoot, 'node_modules/react-native'),
   'react-native-webview': path.resolve(projectRoot, 'node_modules/react-native-webview'),
 };
 
-// Web alias for 10tap editor web support
+// Web alias for WebView support inside rn-lekha
 const originalResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform === 'web' && moduleName === 'react-native-webview') {

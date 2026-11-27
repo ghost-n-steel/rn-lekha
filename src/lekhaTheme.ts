@@ -1,28 +1,6 @@
-export interface SlashItem {
-  id: string;
-  label: string;
-  description: string;
-  category: 'Basic' | 'Structure' | 'Blocks' | 'Media';
-  badge: string;
-  badgeColor?: string;
-  shortcut?: string;
-}
+import type { MentionItem, WikiLinkItem } from './types';
 
-export interface MentionItem {
-  id: string;
-  name: string;
-  role: string;
-  initials: string;
-}
-
-export interface WikiLinkItem {
-  id: string;
-  title: string;
-  category: string;
-  pageId: string;
-}
-
-export const SAMPLE_MENTIONS: MentionItem[] = [
+export const DEFAULT_MENTIONS: MentionItem[] = [
   { id: 'alex', name: 'Alex Rivera', role: 'Lead Architect', initials: 'AR' },
   { id: 'sarah', name: 'Sarah Chen', role: 'Product Design', initials: 'SC' },
   { id: 'david', name: 'David Kim', role: 'Frontend Engineer', initials: 'DK' },
@@ -31,7 +9,7 @@ export const SAMPLE_MENTIONS: MentionItem[] = [
   { id: 'tomorrow', name: 'Tomorrow', role: 'Due Date', initials: 'TM' },
 ];
 
-export const SAMPLE_WIKILINKS: WikiLinkItem[] = [
+export const DEFAULT_WIKILINKS: WikiLinkItem[] = [
   { id: '1', title: 'Product Roadmap 2026', category: 'Planning', pageId: 'roadmap-2026' },
   { id: '2', title: 'Design System & Tokens', category: 'Design', pageId: 'design-system' },
   { id: '3', title: 'Architecture & Tech Stack', category: 'Engineering', pageId: 'tech-stack' },
@@ -55,10 +33,13 @@ export const CODE_LANGUAGES = [
 ];
 
 /**
- * Returns comprehensive, theme-adaptive CSS for the 10tap editor.
- * Eliminates all placeholder collision bugs and provides reliable touch targets for blocks.
+ * Returns theme-adaptive CSS injected into the rn-lekha TipTap editor surface.
  */
-export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): string {
+export function getLekhaThemeCss(
+  isDark: boolean,
+  isMobile: boolean = false,
+  customPlaceholder?: string
+): string {
   const bg = isDark ? '#09090b' : '#ffffff';
   const text = isDark ? '#f4f4f5' : '#09090b';
   const textSecondary = isDark ? '#a1a1aa' : '#64748b';
@@ -67,9 +48,12 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
   const codeHeaderBg = isDark ? '#1c1c20' : '#f1f5f9';
   const codeBorder = isDark ? '#2e2e33' : '#cbd5e1';
   const caretColor = isDark ? '#818cf8' : '#4f46e5';
-  const emptyPlaceholder = isMobile
+  const defaultPlaceholder = isMobile
     ? 'Start writing...'
     : 'Type "/" for commands, or start writing...';
+  const escapedPlaceholder = (customPlaceholder || defaultPlaceholder)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
 
   return `
     /* === GLOBAL ROOT & PADDING FIX === */
@@ -131,7 +115,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
     /* Only show placeholder when the editor is completely empty on the root paragraph */
     .ProseMirror > p:only-child.is-empty::before,
     .ProseMirror.is-editor-empty > p:only-child::before {
-      content: '${emptyPlaceholder}' !important;
+      content: '${escapedPlaceholder}' !important;
       display: block !important;
       float: left !important;
       color: ${textSecondary} !important;
@@ -266,7 +250,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       color: ${textSecondary} !important;
     }
 
-    /* Persistent Close Button for blocks (✕) - crisp touch target on mobile & desktop */
+    /* Persistent Close Button for blocks - crisp touch target on mobile & desktop */
     .block-close-btn {
       display: inline-flex;
       align-items: center;
@@ -537,7 +521,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       text-decoration: underline;
     }
 
-    /* Notion Callout Box */
+    /* Callout Box */
     .notion-callout {
       position: relative;
       display: flex;
@@ -582,7 +566,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       right: 10px;
     }
 
-    /* Notion Toggle Accordion */
+    /* Toggle Accordion */
     .notion-toggle {
       border: 1px solid ${border};
       border-radius: 8px;
@@ -619,7 +603,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       margin-top: 8px;
     }
 
-    /* Notion Bookmark Card with Persistent Close Button */
+    /* Bookmark Card with Persistent Close Button */
     .notion-bookmark-container {
       position: relative;
       margin: 14px 0;
@@ -689,7 +673,7 @@ export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): s
       z-index: 25;
     }
 
-    /* WikiLink and Hyperlink styling (Vicharhub style) */
+    /* WikiLink and Hyperlink styling */
     .ProseMirror a {
       color: #6366f1 !important;
       text-decoration: underline !important;
