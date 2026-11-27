@@ -177,14 +177,24 @@ export function getLekhaThemeCss(
       line-height: 1.6 !important;
     }
 
-    /* Task List: clean flex layout, text never hidden behind checkbox */
-    ul[data-type="taskList"], ul.task-list {
+    /* Task List: clean flex layout, checkbox centered with first line of text */
+    .ProseMirror ul[data-type="taskList"],
+    ul[data-type="taskList"],
+    ul.task-list {
       list-style: none !important;
       padding-left: 0 !important;
       margin: 10px 0 !important;
     }
 
-    ul[data-type="taskList"] li, ul.task-list li {
+    .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"],
+    ul[data-type="taskList"] ul[data-type="taskList"] {
+      padding-left: 24px !important;
+      margin: 4px 0 !important;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li,
+    ul[data-type="taskList"] li,
+    ul.task-list li {
       display: flex !important;
       flex-direction: row !important;
       align-items: flex-start !important;
@@ -192,38 +202,64 @@ export function getLekhaThemeCss(
       gap: 10px !important;
     }
 
+    .ProseMirror ul[data-type="taskList"] li > div p,
+    .ProseMirror ul[data-type="taskList"] p,
+    ul[data-type="taskList"] p,
+    ul.task-list li > div p {
+      margin: 0 !important;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li > label,
+    .ProseMirror ul[data-type="taskList"] li label,
+    ul[data-type="taskList"] li > label,
     ul[data-type="taskList"] li label,
     ul.task-list li label {
       margin: 0 !important;
+      padding: 0 !important;
       user-select: none;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      padding-top: 3px;
+      flex: 0 0 auto !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      height: 26.4px !important;
     }
 
+    .ProseMirror ul[data-type="taskList"] li > label > span,
+    ul[data-type="taskList"] li > label > span {
+      display: none !important;
+    }
+
+    .ProseMirror ul[data-type="taskList"] li > label > input,
+    .ProseMirror ul[data-type="taskList"] li input[type="checkbox"],
+    ul[data-type="taskList"] li > label > input,
     ul[data-type="taskList"] li input[type="checkbox"],
     ul.task-list li input[type="checkbox"] {
       appearance: none;
       -webkit-appearance: none;
-      width: 18px;
-      height: 18px;
+      box-sizing: border-box !important;
+      width: 18px !important;
+      height: 18px !important;
+      padding: 0 !important;
       border: 2px solid ${border};
       border-radius: 4px;
       outline: none;
       cursor: pointer;
       background: transparent;
-      margin: 0;
+      margin: 0 !important;
       position: relative;
       transition: all 0.15s ease;
     }
 
+    .ProseMirror ul[data-type="taskList"] li > label > input:checked,
+    .ProseMirror ul[data-type="taskList"] li input[type="checkbox"]:checked,
+    ul[data-type="taskList"] li > label > input:checked,
     ul[data-type="taskList"] li input[type="checkbox"]:checked,
     ul.task-list li input[type="checkbox"]:checked {
       background: #10b981;
       border-color: #10b981;
     }
 
+    .ProseMirror ul[data-type="taskList"] li input[type="checkbox"]:checked::after,
     ul[data-type="taskList"] li input[type="checkbox"]:checked::after,
     ul.task-list li input[type="checkbox"]:checked::after {
       content: "";
@@ -233,7 +269,7 @@ export function getLekhaThemeCss(
       border-width: 0 2px 2px 0;
       position: absolute;
       top: 1px;
-      left: 5px;
+      left: 4.5px;
       transform: rotate(45deg);
       display: block !important;
     }

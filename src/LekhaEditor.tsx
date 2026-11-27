@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Alert,
   FlatList,
@@ -60,6 +60,29 @@ const BlockBadge: React.FC<{ badge: string; color?: string; isDark: boolean }> =
     </View>
   );
 };
+
+const ModalCloseButton: React.FC<{ onPress: () => void; isDark: boolean }> = ({
+  onPress,
+  isDark,
+}) => (
+  <TouchableOpacity
+    onPress={onPress}
+    style={[
+      styles.modalCloseBtn,
+      {
+        borderColor: isDark ? '#3f3f46' : '#e2e8f0',
+        backgroundColor: isDark ? '#27272a' : '#f8fafc',
+      },
+    ]}
+    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+    activeOpacity={0.7}
+    accessibilityLabel="Close dialog"
+  >
+    <Text style={[styles.modalCloseBtnText, { color: isDark ? '#e4e4e7' : '#475569' }]}>
+      ✕
+    </Text>
+  </TouchableOpacity>
+);
 
 export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   isDark = false,
@@ -144,10 +167,12 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   // Mention Menu (@)
   const [mentionVisible, setMentionVisible] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
+  const mentionManualRef = useRef(false);
 
   // WikiLink Menu ([[)
   const [wikiVisible, setWikiVisible] = useState(false);
   const [wikiQuery, setWikiQuery] = useState('');
+  const wikiManualRef = useRef(false);
 
   // Modals for YouTube Embed and Web Bookmark
   const [videoModalVisible, setVideoModalVisible] = useState(false);
@@ -198,15 +223,19 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         if (Platform.OS === 'web') {
           setSlashQuery(data.query || '');
           setSlashVisible(true);
+          mentionManualRef.current = false;
+          wikiManualRef.current = false;
           setMentionVisible(false);
           setWikiVisible(false);
         }
       } else if (data.type === 'MENTION_TRIGGER') {
+        mentionManualRef.current = false;
         setMentionQuery(data.query || '');
         setMentionVisible(true);
         setSlashVisible(false);
         setWikiVisible(false);
       } else if (data.type === 'WIKILINK_TRIGGER') {
+        wikiManualRef.current = false;
         setWikiQuery(data.query || '');
         setWikiVisible(true);
         setSlashVisible(false);
@@ -231,8 +260,12 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         }
       } else if (data.type === 'CLOSE_TRIGGERS') {
         setSlashVisible(false);
-        setMentionVisible(false);
-        setWikiVisible(false);
+        if (!mentionManualRef.current) {
+          setMentionVisible(false);
+        }
+        if (!wikiManualRef.current) {
+          setWikiVisible(false);
+        }
       }
     },
     [onMentionPress, onStatsChange, onWikiLinkPress]
@@ -292,6 +325,12 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     [editor]
   );
 
+  const handleCloseYoutubeModal = () => {
+    setVideoUrl('');
+    setVideoTitle('');
+    setVideoModalVisible(false);
+  };
+
   const handleInsertYoutube = () => {
     const cleanUrl = videoUrl.trim();
     if (!cleanUrl) return;
@@ -302,9 +341,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       }
       true;
     `);
-    setVideoUrl('');
-    setVideoTitle('');
-    setVideoModalVisible(false);
+    handleCloseYoutubeModal();
   };
 
   const handleInsertCodeBlock = useCallback(
@@ -340,6 +377,12 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     `);
   }, [editor]);
 
+  const handleCloseBookmarkModal = () => {
+    setBookmarkUrl('');
+    setBookmarkTitle('');
+    setBookmarkModalVisible(false);
+  };
+
   const handleInsertBookmark = () => {
     const url = bookmarkUrl.trim() || 'https://linear.app';
     const title = bookmarkTitle.trim() || url;
@@ -349,9 +392,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       }
       true;
     `);
-    setBookmarkUrl('');
-    setBookmarkTitle('');
-    setBookmarkModalVisible(false);
+    handleCloseBookmarkModal();
   };
 
   const handleSelectMention = (item: MentionItem) => {
@@ -361,6 +402,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       }
       true;
     `);
+    mentionManualRef.current = false;
     setMentionVisible(false);
   };
 
@@ -371,6 +413,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       }
       true;
     `);
+    wikiManualRef.current = false;
     setWikiVisible(false);
   };
 
@@ -551,6 +594,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       },
       {
         onPress: () => () => {
+          mentionManualRef.current = true;
           setMentionQuery('');
           setMentionVisible(true);
         },
@@ -561,6 +605,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       },
       {
         onPress: () => () => {
+          wikiManualRef.current = true;
           setWikiQuery('');
           setWikiVisible(true);
         },
@@ -623,7 +668,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     {
       id: 'task',
       label: 'To-do Task List',
-      description: 'Interactive checklist with counter',
+      description: 'Interactive checklist',
       category: 'Structure',
       badge: '✓',
       badgeColor: '#10b981',
@@ -642,7 +687,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     {
       id: 'code',
       label: 'Code Block',
-      description: 'Syntax highlighting with language picker & copy button',
+      description: 'Syntax-highlighted code snippet',
       category: 'Blocks',
       badge: '</>',
       badgeColor: '#8b5cf6',
@@ -652,7 +697,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     {
       id: 'callout',
       label: 'Callout Box',
-      description: 'Highlighted note card with icon',
+      description: 'Highlighted note card',
       category: 'Blocks',
       badge: 'i',
       badgeColor: '#0284c7',
@@ -670,7 +715,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     {
       id: 'bookmark',
       label: 'Web Bookmark',
-      description: 'Rich link card with preview & delete button',
+      description: 'Embed a web link card',
       category: 'Media',
       badge: 'URL',
       badgeColor: '#6366f1',
@@ -679,7 +724,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     {
       id: 'youtube',
       label: 'YouTube Embed',
-      description: 'Video player with mobile thumbnail & info summary',
+      description: 'Embed a YouTube video',
       category: 'Media',
       badge: 'VID',
       badgeColor: '#ef4444',
@@ -741,14 +786,14 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       {/* Slash Command Dropdown Menu (/ - Web only) */}
       {!isMobile && (
         <Modal visible={slashVisible} transparent animationType="fade" onRequestClose={() => setSlashVisible(false)}>
-          <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setSlashVisible(false)}>
+          <View style={styles.modalBackdrop}>
             <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
               <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
                 <View style={styles.modalHeaderLeft}>
                   <BlockBadge badge="/" color={isDark ? '#f4f4f5' : '#09090b'} isDark={isDark} />
                   <Text style={[styles.modalTitle, { color: textColor }]}>Insert Block</Text>
                 </View>
-                <Text style={[styles.modalHint, { color: subtextColor }]}>Type to filter</Text>
+                <ModalCloseButton onPress={() => setSlashVisible(false)} isDark={isDark} />
               </View>
 
               <FlatList
@@ -777,20 +822,34 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
                 )}
               />
             </View>
-          </TouchableOpacity>
+          </View>
         </Modal>
       )}
 
       {/* Mention Menu Modal (@) */}
-      <Modal visible={mentionVisible} transparent animationType="fade" onRequestClose={() => setMentionVisible(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setMentionVisible(false)}>
+      <Modal
+        visible={mentionVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          mentionManualRef.current = false;
+          setMentionVisible(false);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
             <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
               <View style={styles.modalHeaderLeft}>
                 <BlockBadge badge="@" color="#f43f5e" isDark={isDark} />
                 <Text style={[styles.modalTitle, { color: textColor }]}>Mention Member</Text>
               </View>
-              <Text style={[styles.modalHint, { color: subtextColor }]}>{filteredMentions.length} found</Text>
+              <ModalCloseButton
+                onPress={() => {
+                  mentionManualRef.current = false;
+                  setMentionVisible(false);
+                }}
+                isDark={isDark}
+              />
             </View>
 
             <FlatList
@@ -816,19 +875,33 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               )}
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* WikiLink Menu Modal ([[) */}
-      <Modal visible={wikiVisible} transparent animationType="fade" onRequestClose={() => setWikiVisible(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setWikiVisible(false)}>
+      <Modal
+        visible={wikiVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          wikiManualRef.current = false;
+          setWikiVisible(false);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
             <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
               <View style={styles.modalHeaderLeft}>
                 <BlockBadge badge="#" color="#6366f1" isDark={isDark} />
                 <Text style={[styles.modalTitle, { color: textColor }]}>Link Note / Page</Text>
               </View>
-              <Text style={[styles.modalHint, { color: subtextColor }]}>Internal link</Text>
+              <ModalCloseButton
+                onPress={() => {
+                  wikiManualRef.current = false;
+                  setWikiVisible(false);
+                }}
+                isDark={isDark}
+              />
             </View>
 
             <FlatList
@@ -852,17 +925,17 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               )}
             />
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* YouTube URL Modal */}
-      <Modal visible={videoModalVisible} transparent animationType="fade" onRequestClose={() => setVideoModalVisible(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setVideoModalVisible(false)}>
+      <Modal visible={videoModalVisible} transparent animationType="fade" onRequestClose={handleCloseYoutubeModal}>
+        <View style={styles.modalBackdrop}>
           <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
-            <Text style={[styles.inputModalTitle, { color: textColor }]}>Embed YouTube Video</Text>
-            <Text style={[styles.inputModalSubtitle, { color: subtextColor }]}>
-              Includes high-res thumbnail preview, summary card & ✕ button
-            </Text>
+            <View style={styles.inputModalHeader}>
+              <Text style={[styles.inputModalTitle, { color: textColor }]}>Embed YouTube Video</Text>
+              <ModalCloseButton onPress={handleCloseYoutubeModal} isDark={isDark} />
+            </View>
             <TextInput
               style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor }]}
               placeholder="https://www.youtube.com/watch?v=..."
@@ -873,14 +946,14 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               autoCorrect={false}
             />
             <TextInput
-              style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor, marginTop: 8 }]}
+              style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor }]}
               placeholder="Video Title (Optional)"
               placeholderTextColor={subtextColor}
               value={videoTitle}
               onChangeText={setVideoTitle}
             />
             <View style={styles.modalButtonRow}>
-              <TouchableOpacity style={[styles.modalButton, { borderColor }]} onPress={() => setVideoModalVisible(false)}>
+              <TouchableOpacity style={[styles.modalButton, { borderColor }]} onPress={handleCloseYoutubeModal}>
                 <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalButtonPrimary, { backgroundColor: '#ef4444' }]} onPress={handleInsertYoutube}>
@@ -888,17 +961,17 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Bookmark URL Modal */}
-      <Modal visible={bookmarkModalVisible} transparent animationType="fade" onRequestClose={() => setBookmarkModalVisible(false)}>
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setBookmarkModalVisible(false)}>
+      <Modal visible={bookmarkModalVisible} transparent animationType="fade" onRequestClose={handleCloseBookmarkModal}>
+        <View style={styles.modalBackdrop}>
           <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
-            <Text style={[styles.inputModalTitle, { color: textColor }]}>Insert Web Bookmark</Text>
-            <Text style={[styles.inputModalSubtitle, { color: subtextColor }]}>
-              Rich card with dedicated ✕ delete button
-            </Text>
+            <View style={styles.inputModalHeader}>
+              <Text style={[styles.inputModalTitle, { color: textColor }]}>Insert Web Bookmark</Text>
+              <ModalCloseButton onPress={handleCloseBookmarkModal} isDark={isDark} />
+            </View>
             <TextInput
               style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor }]}
               placeholder="https://example.com"
@@ -909,14 +982,14 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               autoCorrect={false}
             />
             <TextInput
-              style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor, marginTop: 8 }]}
+              style={[styles.modalTextInput, { backgroundColor: isDark ? '#27272a' : '#f8fafc', color: textColor, borderColor }]}
               placeholder="Title (Optional)"
               placeholderTextColor={subtextColor}
               value={bookmarkTitle}
               onChangeText={setBookmarkTitle}
             />
             <View style={styles.modalButtonRow}>
-              <TouchableOpacity style={[styles.modalButton, { borderColor }]} onPress={() => setBookmarkModalVisible(false)}>
+              <TouchableOpacity style={[styles.modalButton, { borderColor }]} onPress={handleCloseBookmarkModal}>
                 <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalButtonPrimary, { backgroundColor: activeColor }]} onPress={handleInsertBookmark}>
@@ -924,7 +997,7 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </View>
   );
@@ -1000,9 +1073,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  modalHint: {
-    fontSize: 11,
-    fontWeight: '500',
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 15,
   },
   menuItem: {
     flexDirection: 'row',
@@ -1075,14 +1157,15 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
+  inputModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
   inputModalTitle: {
     fontSize: 16,
     fontWeight: '700',
-    marginBottom: 4,
-  },
-  inputModalSubtitle: {
-    fontSize: 12,
-    marginBottom: 16,
   },
   modalTextInput: {
     borderWidth: 1,
@@ -1090,12 +1173,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   modalButtonRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
+    marginTop: 4,
   },
   modalButton: {
     paddingHorizontal: 14,
