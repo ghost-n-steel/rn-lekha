@@ -48,6 +48,13 @@ export function getLekhaThemeCss(
   const codeHeaderBg = isDark ? '#1c1c20' : '#f1f5f9';
   const codeBorder = isDark ? '#2e2e33' : '#cbd5e1';
   const caretColor = isDark ? '#818cf8' : '#4f46e5';
+  const menuBg = isDark ? '#1f1f22' : '#ffffff';
+  const menuBorder = isDark ? '#323236' : '#e2e8f0';
+  const menuHover = isDark ? '#2b2b30' : '#f1f5f9';
+  const menuMuted = isDark ? '#8e8e93' : '#64748b';
+  const menuShadow = isDark
+    ? '0 14px 36px rgba(0, 0, 0, 0.52)'
+    : '0 12px 30px rgba(15, 23, 42, 0.14)';
   const defaultPlaceholder = isMobile
     ? 'Start writing...'
     : 'Type "/" for commands, or start writing...';
@@ -286,7 +293,7 @@ export function getLekhaThemeCss(
       color: ${textSecondary} !important;
     }
 
-    /* Persistent Close Button for blocks - crisp touch target on mobile & desktop */
+    /* Persistent Close Button for blocks */
     .block-close-btn {
       display: inline-flex;
       align-items: center;
@@ -762,6 +769,181 @@ export function getLekhaThemeCss(
       color: #ffffff;
       font-size: 9px;
       font-weight: 800;
+    }
+
+    /* === NOTION-STYLE INLINE SLASH COMMAND MENU === */
+    .notion-slash-type-hint {
+      position: fixed;
+      pointer-events: none;
+      color: ${menuMuted};
+      font-size: 16px;
+      opacity: 0.72;
+      z-index: 40;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .notion-slash-menu-shell {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    .notion-slash-menu {
+      position: fixed;
+      pointer-events: auto;
+      width: 296px;
+      max-width: calc(100vw - 24px);
+      background: ${menuBg};
+      border: 1px solid ${menuBorder};
+      border-radius: 10px;
+      box-shadow: ${menuShadow};
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .notion-slash-scroll {
+      max-height: 292px;
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    .notion-slash-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .notion-slash-scroll::-webkit-scrollbar-thumb {
+      background: ${isDark ? '#3f3f46' : '#cbd5e1'};
+      border-radius: 3px;
+    }
+
+    .notion-slash-section-sep {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid ${menuBorder};
+    }
+
+    .notion-slash-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: ${menuMuted};
+      padding: 4px 8px 6px 8px;
+      user-select: none;
+    }
+
+    .notion-slash-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border: 1.5px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: ${text};
+      cursor: pointer;
+      text-align: left;
+      outline: none;
+      font-family: inherit;
+      transition: background 0.1s ease, border-color 0.1s ease;
+    }
+
+    .notion-slash-item:hover {
+      background: ${menuHover};
+    }
+
+    .notion-slash-item.active {
+      background: ${menuHover};
+      border-color: #3b82f6;
+    }
+
+    .notion-slash-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .notion-slash-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: ${isDark ? '#d4d4d8' : '#334155'};
+      background: ${isDark ? '#27272a' : '#f1f5f9'};
+      flex-shrink: 0;
+    }
+
+    .notion-slash-label {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: ${text};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .notion-slash-shortcut {
+      font-size: 11px;
+      color: ${menuMuted};
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      flex-shrink: 0;
+    }
+
+    .notion-slash-empty {
+      padding: 16px 10px;
+      text-align: center;
+      font-size: 12.5px;
+      color: ${menuMuted};
+    }
+
+    .notion-slash-footer {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border: 0;
+      border-top: 1px solid ${menuBorder};
+      background: ${menuBg};
+      color: ${menuMuted};
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+    }
+
+    .notion-slash-footer:hover {
+      background: ${menuHover};
+      color: ${text};
+    }
+
+    .notion-slash-esc {
+      font-size: 11px;
+      color: ${menuMuted};
+    }
+
+    .notion-slash-tooltip {
+      position: fixed;
+      pointer-events: none;
+      width: 176px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: ${menuBg};
+      border: 1px solid ${menuBorder};
+      box-shadow: ${menuShadow};
+      color: ${text};
+      font-size: 12px;
+      line-height: 1.4;
+      z-index: 10000;
     }
   `;
 }

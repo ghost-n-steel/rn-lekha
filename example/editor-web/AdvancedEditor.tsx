@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EditorContent, useTenTap, TenTapStartKit } from '@10play/tentap-editor';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { CharacterCount } from '@tiptap/extension-character-count';
@@ -14,8 +14,7 @@ const postEditorMessage = (data: any) => {
   const json = JSON.stringify(data);
   if ((window as any).ReactNativeWebView?.postMessage) {
     (window as any).ReactNativeWebView.postMessage(json);
-  }
-  if (window.parent && window.parent !== window) {
+  } else if (window.parent && window.parent !== window) {
     window.parent.postMessage(json, '*');
   }
 };
@@ -225,7 +224,6 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
 });
 
 // 3. Custom TipTap Node: YouTube with Mobile Thumbnail, Summary Card & Persistent ✕ Close Button
-// Non-selectable so tapping card/link never lets ProseMirror accidentally delete or replace it
 export const CustomYouTube = Node.create({
   name: 'youtubeCard',
   group: 'block',
@@ -331,7 +329,6 @@ export const CustomYouTube = Node.create({
       thumbWrapper.appendChild(img);
       thumbWrapper.appendChild(playOverlay);
 
-      // Tap to activate interactive player without losing or dismissing card
       thumbWrapper.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -346,7 +343,6 @@ export const CustomYouTube = Node.create({
         thumbWrapper.appendChild(iframe);
       });
 
-      // Info summary bar
       const info = document.createElement('div');
       info.className = 'youtube-card-info';
 
@@ -451,7 +447,6 @@ export const Callout = Node.create({
 });
 
 // 5. Custom TipTap Node: Bookmark with Persistent ✕ Close Button
-// Non-selectable so tapping the card opens link externally without selecting/removing card
 export const Bookmark = Node.create({
   name: 'bookmark',
   group: 'block',
@@ -640,7 +635,7 @@ export const Toggle = Node.create({
   },
 });
 
-// 7. Custom TipTap Node: Internal WikiLink Node (Vicharhub style)
+// 7. Custom TipTap Node: Internal WikiLink Node
 export const WikiLinkNode = Node.create({
   name: 'wikiLink',
   group: 'inline',
@@ -679,7 +674,180 @@ export const WikiLinkNode = Node.create({
   },
 });
 
+interface SlashMenuItem {
+  id: string;
+  label: string;
+  description: string;
+  category: 'Basic blocks' | 'Blocks' | 'Media';
+  iconText: string;
+  shortcut?: string;
+}
+
+const SLASH_MENU_ITEMS: SlashMenuItem[] = [
+  {
+    id: 'text',
+    label: 'Text',
+    description: 'Just start writing with plain text',
+    category: 'Basic blocks',
+    iconText: 'T',
+  },
+  {
+    id: 'h1',
+    label: 'Heading 1',
+    description: 'Big section heading',
+    category: 'Basic blocks',
+    iconText: 'H1',
+    shortcut: '#',
+  },
+  {
+    id: 'h2',
+    label: 'Heading 2',
+    description: 'Medium section heading',
+    category: 'Basic blocks',
+    iconText: 'H2',
+    shortcut: '##',
+  },
+  {
+    id: 'h3',
+    label: 'Heading 3',
+    description: 'Small section heading',
+    category: 'Basic blocks',
+    iconText: 'H3',
+    shortcut: '###',
+  },
+  {
+    id: 'bullet',
+    label: 'Bulleted list',
+    description: 'Create a simple bulleted list',
+    category: 'Basic blocks',
+    iconText: '•',
+    shortcut: '-',
+  },
+  {
+    id: 'ordered',
+    label: 'Numbered list',
+    description: 'Create a list with numbering',
+    category: 'Basic blocks',
+    iconText: '1.',
+    shortcut: '1.',
+  },
+  {
+    id: 'task',
+    label: 'To-do list',
+    description: 'Track tasks with a to-do list',
+    category: 'Basic blocks',
+    iconText: '☑',
+    shortcut: '[]',
+  },
+  {
+    id: 'quote',
+    label: 'Quote',
+    description: 'Capture a quote',
+    category: 'Basic blocks',
+    iconText: '”',
+    shortcut: '>',
+  },
+  {
+    id: 'code',
+    label: 'Code block',
+    description: 'Write code with syntax highlighting',
+    category: 'Blocks',
+    iconText: '</>',
+    shortcut: '```',
+  },
+  {
+    id: 'callout',
+    label: 'Callout',
+    description: 'Make writing stand out',
+    category: 'Blocks',
+    iconText: 'ℹ',
+  },
+  {
+    id: 'toggle',
+    label: 'Toggle list',
+    description: 'Toggles can hide and show content',
+    category: 'Blocks',
+    iconText: '▶',
+  },
+  {
+    id: 'bookmark',
+    label: 'Web bookmark',
+    description: 'Save a link as a visual card',
+    category: 'Media',
+    iconText: 'URL',
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    description: 'Embed a YouTube video',
+    category: 'Media',
+    iconText: 'VID',
+  },
+];
+
+interface SlashPopupState {
+  open: boolean;
+  query: string;
+  startPos: number;
+  left: number;
+  top: number;
+  above: boolean;
+  caretRight: number;
+  caretTop: number;
+  caretBottom: number;
+  lineHeight: number;
+}
+
+const INITIAL_SLASH_STATE: SlashPopupState = {
+  open: false,
+  query: '',
+  startPos: -1,
+  left: 24,
+  top: 64,
+  above: false,
+  caretRight: 24,
+  caretTop: 24,
+  caretBottom: 48,
+  lineHeight: 24,
+};
+
 export const AdvancedEditor: React.FC = () => {
+  const [slashState, setSlashState] = useState<SlashPopupState>(INITIAL_SLASH_STATE);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [tooltipTop, setTooltipTop] = useState<number | null>(null);
+
+  const slashStateRef = useRef<SlashPopupState>(INITIAL_SLASH_STATE);
+  const selectedIndexRef = useRef(0);
+  const filteredItemsRef = useRef<SlashMenuItem[]>(SLASH_MENU_ITEMS);
+  const dismissedSlashPosRef = useRef<number | null>(null);
+  const menuCardRef = useRef<HTMLDivElement | null>(null);
+  const execSlashActionRef = useRef<(actionId: string) => void>(() => {});
+
+  const filteredItems = SLASH_MENU_ITEMS.filter((item) => {
+    const q = slashState.query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.label.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q) ||
+      (item.shortcut && item.shortcut.includes(q))
+    );
+  });
+
+  slashStateRef.current = slashState;
+  filteredItemsRef.current = filteredItems;
+  selectedIndexRef.current = Math.min(
+    selectedIndex,
+    Math.max(0, filteredItems.length - 1)
+  );
+
+  const closeSlashMenu = (rememberPos: boolean = false) => {
+    if (rememberPos && slashStateRef.current.startPos >= 0) {
+      dismissedSlashPosRef.current = slashStateRef.current.startPos;
+    }
+    setSlashState(INITIAL_SLASH_STATE);
+  };
+
   const editor = useTenTap({
     bridges: [...TenTapStartKit],
     tiptapOptions: {
@@ -707,9 +875,64 @@ export const AdvancedEditor: React.FC = () => {
         attributes: {
           spellcheck: 'false',
         },
+        handleKeyDown: (_view: any, event: KeyboardEvent) => {
+          if (!slashStateRef.current.open) return false;
+          const items = filteredItemsRef.current;
+
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            closeSlashMenu(true);
+            return true;
+          }
+
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (items.length > 0) {
+              setSelectedIndex((prev) => (prev + 1) % items.length);
+            }
+            return true;
+          }
+
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (items.length > 0) {
+              setSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
+            }
+            return true;
+          }
+
+          if (event.key === 'Enter') {
+            const chosen = items[selectedIndexRef.current];
+            if (chosen) {
+              event.preventDefault();
+              execSlashActionRef.current(chosen.id);
+              return true;
+            }
+          }
+
+          return false;
+        },
       },
     },
   });
+
+  // Keep selected item scrolled into view & align side tooltip vertically
+  useEffect(() => {
+    if (!slashState.open || !menuCardRef.current) {
+      setTooltipTop(null);
+      return;
+    }
+    const activeEl = menuCardRef.current.querySelector(
+      `[data-slash-index="${selectedIndexRef.current}"]`
+    ) as HTMLElement | null;
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest' });
+      const rect = activeEl.getBoundingClientRect();
+      setTooltipTop(rect.top);
+    } else {
+      setTooltipTop(null);
+    }
+  }, [slashState.open, slashState.query, selectedIndex]);
 
   useEffect(() => {
     if (!editor) return;
@@ -732,7 +955,7 @@ export const AdvancedEditor: React.FC = () => {
         return true;
       });
 
-    // Helper: Delete trigger text cleanly using ProseMirror state (works even when modal stole focus)
+    // Helper: Find trigger range via ProseMirror state
     const getTriggerRange = (triggerChar: string) => {
       const { state } = editor;
       const { from } = state.selection;
@@ -758,14 +981,31 @@ export const AdvancedEditor: React.FC = () => {
     };
 
     // Helper: Atomic Slash Command execution (guarantees '/' and query text NEVER stay behind)
-    (window as any).tiptapExecSlashAction = (actionId: string) => {
+    const runSlashAction = (actionId: string) => {
+      dismissedSlashPosRef.current = null;
+      setSlashState(INITIAL_SLASH_STATE);
+
       const range = getTriggerRange('/');
+      if (actionId === 'bookmark') {
+        if (range) editor.chain().focus().deleteRange(range).run();
+        postEditorMessage({ type: 'OPEN_BOOKMARK_MODAL' });
+        return;
+      }
+      if (actionId === 'youtube') {
+        if (range) editor.chain().focus().deleteRange(range).run();
+        postEditorMessage({ type: 'OPEN_YOUTUBE_MODAL' });
+        return;
+      }
+
       const chain = editor.chain().focus();
       if (range) {
         chain.deleteRange(range);
       }
 
       switch (actionId) {
+        case 'text':
+          chain.setParagraph().run();
+          break;
         case 'h1':
           chain.toggleHeading({ level: 1 }).run();
           break;
@@ -813,7 +1053,10 @@ export const AdvancedEditor: React.FC = () => {
       }
     };
 
-    // Helper: Insert YouTube preview card (with summary info & title)
+    execSlashActionRef.current = runSlashAction;
+    (window as any).tiptapExecSlashAction = runSlashAction;
+
+    // Helper: Insert YouTube preview card
     (window as any).tiptapInsertYoutube = (url: string, title?: string) => {
       let videoId = '';
       if (url.includes('youtu.be/')) {
@@ -929,7 +1172,7 @@ export const AdvancedEditor: React.FC = () => {
         .run();
     };
 
-    // Helper: Insert WikiLink (internal note link)
+    // Helper: Insert WikiLink
     (window as any).tiptapInsertWikiLink = (title: string, pageId: string) => {
       const range = getTriggerRange('[[');
       const chain = editor.chain().focus();
@@ -947,9 +1190,13 @@ export const AdvancedEditor: React.FC = () => {
         .run();
     };
 
-    // Global click listener: internal links, mentions, and empty-space clicks
+    // Global click listener: internal links, mentions, outside click for slash menu, and empty-space clicks
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
+
+      if (slashStateRef.current.open && !target.closest('.notion-slash-menu-shell')) {
+        closeSlashMenu(true);
+      }
 
       const wikiEl = target.closest('.wikilink-chip');
       if (wikiEl) {
@@ -998,7 +1245,7 @@ export const AdvancedEditor: React.FC = () => {
 
       const { state } = editor;
       const { from } = state.selection;
-      const textBefore = state.doc.textBetween(Math.max(0, from - 20), from, '\n');
+      const textBefore = state.doc.textBetween(Math.max(0, from - 30), from, '\n');
 
       postEditorMessage({
         type: 'EDITOR_STATS',
@@ -1010,6 +1257,7 @@ export const AdvancedEditor: React.FC = () => {
       const wikiIdx = textBefore.lastIndexOf('[[');
       if (wikiIdx !== -1 && !textBefore.substring(wikiIdx).includes(']]')) {
         const wq = textBefore.substring(wikiIdx + 2);
+        setSlashState(INITIAL_SLASH_STATE);
         postEditorMessage({
           type: 'WIKILINK_TRIGGER',
           query: wq,
@@ -1022,6 +1270,7 @@ export const AdvancedEditor: React.FC = () => {
       if (atIdx !== -1 && (atIdx === 0 || /\s/.test(textBefore[atIdx - 1]))) {
         const mq = textBefore.substring(atIdx + 1);
         if (!mq.includes(' ')) {
+          setSlashState(INITIAL_SLASH_STATE);
           postEditorMessage({
             type: 'MENTION_TRIGGER',
             query: mq,
@@ -1030,19 +1279,61 @@ export const AdvancedEditor: React.FC = () => {
         }
       }
 
-      // Check Slash: /
+      // Check Inline Notion Slash Command: /
+      const insideCodeBlock = editor.isActive('codeBlock');
       const slashIdx = textBefore.lastIndexOf('/');
-      if (slashIdx !== -1 && (slashIdx === 0 || /\s/.test(textBefore[slashIdx - 1]))) {
+      if (
+        !insideCodeBlock &&
+        slashIdx !== -1 &&
+        (slashIdx === 0 || /\s/.test(textBefore[slashIdx - 1]))
+      ) {
         const sq = textBefore.substring(slashIdx + 1);
-        if (!sq.includes(' ')) {
-          postEditorMessage({
-            type: 'SLASH_TRIGGER',
-            query: sq,
-          });
+        if (!sq.includes(' ') && !sq.includes('\n')) {
+          const slashStartPos = from - (textBefore.length - slashIdx);
+          if (dismissedSlashPosRef.current === slashStartPos) {
+            return;
+          }
+          dismissedSlashPosRef.current = null;
+
+          try {
+            const startCoords = editor.view.coordsAtPos(slashStartPos);
+            const caretCoords = editor.view.coordsAtPos(from);
+            const menuWidth = Math.min(296, Math.max(220, window.innerWidth - 24));
+            const estimatedHeight = 320;
+            const spaceBelow = window.innerHeight - caretCoords.bottom;
+            const openAbove = spaceBelow < estimatedHeight && startCoords.top > estimatedHeight;
+            const left = Math.max(
+              12,
+              Math.min(startCoords.left, window.innerWidth - menuWidth - 12)
+            );
+            const top = openAbove
+              ? Math.max(12, startCoords.top - estimatedHeight - 6)
+              : caretCoords.bottom + 6;
+
+            setSlashState((prev) => {
+              if (prev.query !== sq || !prev.open) {
+                setSelectedIndex(0);
+              }
+              return {
+                open: true,
+                query: sq,
+                startPos: slashStartPos,
+                left,
+                top,
+                above: openAbove,
+                caretRight: caretCoords.right,
+                caretTop: caretCoords.top,
+                caretBottom: caretCoords.bottom,
+                lineHeight: Math.max(18, caretCoords.bottom - caretCoords.top),
+              };
+            });
+          } catch (_) {}
           return;
         }
       }
 
+      dismissedSlashPosRef.current = null;
+      setSlashState(INITIAL_SLASH_STATE);
       postEditorMessage({
         type: 'CLOSE_TRIGGERS',
       });
@@ -1060,11 +1351,139 @@ export const AdvancedEditor: React.FC = () => {
     };
   }, [editor]);
 
+  // Group filtered items preserving section order
+  const sections: { title: string; items: { item: SlashMenuItem; flatIndex: number }[] }[] = [];
+  let runningIdx = 0;
+  for (const cat of ['Basic blocks', 'Blocks', 'Media'] as const) {
+    const groupItems = filteredItems.filter((it) => it.category === cat);
+    if (groupItems.length > 0) {
+      sections.push({
+        title: cat,
+        items: groupItems.map((item) => ({ item, flatIndex: runningIdx++ })),
+      });
+    }
+  }
+
+  const activeItem = filteredItems[selectedIndexRef.current];
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 800;
+  const menuWidth = Math.min(296, Math.max(220, viewportWidth - 24));
+  const tooltipWidth = 176;
+  const canShowTooltipRight = slashState.left + menuWidth + 8 + tooltipWidth + 12 <= viewportWidth;
+  const canShowTooltipLeft = slashState.left - 8 - tooltipWidth >= 12;
+  const showTooltip = canShowTooltipRight || canShowTooltipLeft;
+  const tooltipLeft = canShowTooltipRight ? slashState.left + menuWidth + 8 : slashState.left - tooltipWidth - 8;
+
   return (
-    <EditorContent
-      editor={editor}
-      className={(window as any).dynamicHeight ? 'dynamic-height' : undefined}
-    />
+    <>
+      <EditorContent
+        editor={editor}
+        className={(window as any).dynamicHeight ? 'dynamic-height' : undefined}
+      />
+
+      {/* Inline "Type to search" ghost hint immediately after '/' */}
+      {slashState.open && slashState.query === '' && (
+        <div
+          className="notion-slash-type-hint"
+          style={{
+            left: slashState.caretRight + 2,
+            top: slashState.caretTop,
+            height: slashState.lineHeight,
+            lineHeight: `${slashState.lineHeight}px`,
+          }}
+        >
+          Type to search
+        </div>
+      )}
+
+      {/* Notion-style Floating Slash Command Menu */}
+      {slashState.open && (
+        <div className="notion-slash-menu-shell">
+          <div
+            ref={menuCardRef}
+            className="notion-slash-menu"
+            style={{
+              left: slashState.left,
+              top: slashState.top,
+            }}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <div className="notion-slash-scroll">
+              {sections.length === 0 ? (
+                <div className="notion-slash-empty">No matching blocks</div>
+              ) : (
+                sections.map((section, sIdx) => (
+                  <div
+                    key={section.title}
+                    className={sIdx > 0 ? 'notion-slash-section notion-slash-section-sep' : 'notion-slash-section'}
+                  >
+                    <div className="notion-slash-section-title">{section.title}</div>
+                    {section.items.map(({ item, flatIndex }) => {
+                      const isActive = flatIndex === selectedIndexRef.current;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-slash-index={flatIndex}
+                          className={isActive ? 'notion-slash-item active' : 'notion-slash-item'}
+                          onMouseEnter={() => setSelectedIndex(flatIndex)}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            execSlashActionRef.current(item.id);
+                          }}
+                        >
+                          <span className="notion-slash-item-left">
+                            <span className="notion-slash-icon">{item.iconText}</span>
+                            <span className="notion-slash-label">{item.label}</span>
+                          </span>
+                          {item.shortcut && (
+                            <span className="notion-slash-shortcut">{item.shortcut}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="notion-slash-footer"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeSlashMenu(true);
+              }}
+            >
+              <span>Close menu</span>
+              <span className="notion-slash-esc">esc</span>
+            </button>
+          </div>
+
+          {/* Floating description tooltip beside the active row */}
+          {showTooltip && activeItem && tooltipTop !== null && (
+            <div
+              className="notion-slash-tooltip"
+              style={{
+                left: tooltipLeft,
+                top: tooltipTop,
+              }}
+            >
+              {activeItem.description}
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 };
 

@@ -33,7 +33,6 @@ import type {
   EditorStats,
   LekhaEditorProps,
   MentionItem,
-  SlashItem,
   WikiLinkItem,
 } from './types';
 
@@ -160,10 +159,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   // Live word & character metrics
   const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
 
-  // Slash Command Menu (/ - Web only)
-  const [slashVisible, setSlashVisible] = useState(false);
-  const [slashQuery, setSlashQuery] = useState('');
-
   // Mention Menu (@)
   const [mentionVisible, setMentionVisible] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
@@ -219,26 +214,19 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
         };
         setStats(nextStats);
         onStatsChange?.(nextStats);
-      } else if (data.type === 'SLASH_TRIGGER') {
-        if (Platform.OS === 'web') {
-          setSlashQuery(data.query || '');
-          setSlashVisible(true);
-          mentionManualRef.current = false;
-          wikiManualRef.current = false;
-          setMentionVisible(false);
-          setWikiVisible(false);
-        }
+      } else if (data.type === 'OPEN_BOOKMARK_MODAL') {
+        setBookmarkModalVisible(true);
+      } else if (data.type === 'OPEN_YOUTUBE_MODAL') {
+        setVideoModalVisible(true);
       } else if (data.type === 'MENTION_TRIGGER') {
         mentionManualRef.current = false;
         setMentionQuery(data.query || '');
         setMentionVisible(true);
-        setSlashVisible(false);
         setWikiVisible(false);
       } else if (data.type === 'WIKILINK_TRIGGER') {
         wikiManualRef.current = false;
         setWikiQuery(data.query || '');
         setWikiVisible(true);
-        setSlashVisible(false);
         setMentionVisible(false);
       } else if (data.type === 'WIKILINK_CLICK') {
         if (onWikiLinkPress) {
@@ -259,7 +247,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
           Linking.openURL(data.url).catch(() => {});
         }
       } else if (data.type === 'CLOSE_TRIGGERS') {
-        setSlashVisible(false);
         if (!mentionManualRef.current) {
           setMentionVisible(false);
         }
@@ -295,35 +282,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       return () => window.removeEventListener('message', handleWebMsg);
     }
   }, [processEditorData]);
-
-  // Execute slash action atomically inside TipTap
-  const executeSlashAction = useCallback(
-    (actionId: string) => {
-      setSlashVisible(false);
-      editor.injectJS?.(`
-        if (window.tiptapExecSlashAction) {
-          window.tiptapExecSlashAction(${JSON.stringify(actionId)});
-        }
-        true;
-      `);
-    },
-    [editor]
-  );
-
-  // Delete '/' trigger synchronously before opening Bookmark/YouTube modals
-  const deleteSlashAndOpenModal = useCallback(
-    (openModal: () => void) => {
-      setSlashVisible(false);
-      editor.injectJS?.(`
-        if (window.tiptapDeleteTrigger) {
-          window.tiptapDeleteTrigger('/');
-        }
-        true;
-      `);
-      openModal();
-    },
-    [editor]
-  );
 
   const handleCloseYoutubeModal = () => {
     setVideoUrl('');
@@ -618,127 +576,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     [handleInsertCodeBlock, handleInsertCallout, handleInsertToggle]
   );
 
-  // Slash Menu Items (Web only)
-  const SLASH_ITEMS: (SlashItem & { action: () => void })[] = [
-    {
-      id: 'h1',
-      label: 'Heading 1',
-      description: 'Large section heading',
-      category: 'Basic',
-      badge: 'H1',
-      shortcut: '#',
-      action: () => executeSlashAction('h1'),
-    },
-    {
-      id: 'h2',
-      label: 'Heading 2',
-      description: 'Medium sub-section heading',
-      category: 'Basic',
-      badge: 'H2',
-      shortcut: '##',
-      action: () => executeSlashAction('h2'),
-    },
-    {
-      id: 'h3',
-      label: 'Heading 3',
-      description: 'Small group heading',
-      category: 'Basic',
-      badge: 'H3',
-      shortcut: '###',
-      action: () => executeSlashAction('h3'),
-    },
-    {
-      id: 'bullet',
-      label: 'Bullet List',
-      description: 'Unordered point list',
-      category: 'Structure',
-      badge: '•',
-      shortcut: '-',
-      action: () => executeSlashAction('bullet'),
-    },
-    {
-      id: 'ordered',
-      label: 'Numbered List',
-      description: 'Sequential ordered list',
-      category: 'Structure',
-      badge: '1.',
-      shortcut: '1.',
-      action: () => executeSlashAction('ordered'),
-    },
-    {
-      id: 'task',
-      label: 'To-do Task List',
-      description: 'Interactive checklist',
-      category: 'Structure',
-      badge: '✓',
-      badgeColor: '#10b981',
-      shortcut: '[]',
-      action: () => executeSlashAction('task'),
-    },
-    {
-      id: 'quote',
-      label: 'Quote Block',
-      description: 'Indented quotation callout',
-      category: 'Structure',
-      badge: '“ ”',
-      shortcut: '>',
-      action: () => executeSlashAction('quote'),
-    },
-    {
-      id: 'code',
-      label: 'Code Block',
-      description: 'Syntax-highlighted code snippet',
-      category: 'Blocks',
-      badge: '</>',
-      badgeColor: '#8b5cf6',
-      shortcut: '```',
-      action: () => executeSlashAction('code'),
-    },
-    {
-      id: 'callout',
-      label: 'Callout Box',
-      description: 'Highlighted note card',
-      category: 'Blocks',
-      badge: 'i',
-      badgeColor: '#0284c7',
-      action: () => executeSlashAction('callout'),
-    },
-    {
-      id: 'toggle',
-      label: 'Toggle Section',
-      description: 'Collapsible accordion for long text',
-      category: 'Blocks',
-      badge: '>',
-      badgeColor: '#6366f1',
-      action: () => executeSlashAction('toggle'),
-    },
-    {
-      id: 'bookmark',
-      label: 'Web Bookmark',
-      description: 'Embed a web link card',
-      category: 'Media',
-      badge: 'URL',
-      badgeColor: '#6366f1',
-      action: () => deleteSlashAndOpenModal(() => setBookmarkModalVisible(true)),
-    },
-    {
-      id: 'youtube',
-      label: 'YouTube Embed',
-      description: 'Embed a YouTube video',
-      category: 'Media',
-      badge: 'VID',
-      badgeColor: '#ef4444',
-      action: () => deleteSlashAndOpenModal(() => setVideoModalVisible(true)),
-    },
-  ];
-
-  const filteredSlashItems = SLASH_ITEMS.filter(
-    (item) =>
-      item.label.toLowerCase().includes(slashQuery.toLowerCase()) ||
-      item.description.toLowerCase().includes(slashQuery.toLowerCase()) ||
-      (item.shortcut && item.shortcut.includes(slashQuery))
-  );
-
   const filteredMentions = mentions.filter(
     (m) =>
       m.name.toLowerCase().includes(mentionQuery.toLowerCase()) ||
@@ -782,49 +619,6 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
           />
         </View>
       </EditorKeyboardAvoidingView>
-
-      {/* Slash Command Dropdown Menu (/ - Web only) */}
-      {!isMobile && (
-        <Modal visible={slashVisible} transparent animationType="fade" onRequestClose={() => setSlashVisible(false)}>
-          <View style={styles.modalBackdrop}>
-            <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor }]}>
-              <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
-                <View style={styles.modalHeaderLeft}>
-                  <BlockBadge badge="/" color={isDark ? '#f4f4f5' : '#09090b'} isDark={isDark} />
-                  <Text style={[styles.modalTitle, { color: textColor }]}>Insert Block</Text>
-                </View>
-                <ModalCloseButton onPress={() => setSlashVisible(false)} isDark={isDark} />
-              </View>
-
-              <FlatList
-                data={filteredSlashItems}
-                keyExtractor={(item) => item.id}
-                style={{ maxHeight: 340 }}
-                keyboardShouldPersistTaps="handled"
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[styles.menuItem, { borderBottomColor: borderColor }]}
-                    onPress={item.action}
-                  >
-                    <View style={styles.menuItemLeft}>
-                      <BlockBadge badge={item.badge} color={item.badgeColor} isDark={isDark} />
-                      <View style={styles.menuItemTextCol}>
-                        <Text style={[styles.menuItemLabel, { color: textColor }]}>{item.label}</Text>
-                        <Text style={[styles.menuItemDesc, { color: subtextColor }]}>{item.description}</Text>
-                      </View>
-                    </View>
-                    {item.shortcut && (
-                      <View style={[styles.shortcutBadge, { backgroundColor: isDark ? '#27272a' : '#f1f5f9' }]}>
-                        <Text style={[styles.shortcutText, { color: subtextColor }]}>{item.shortcut}</Text>
-                      </View>
-                    )}
-                  </TouchableOpacity>
-                )}
-              />
-            </View>
-          </View>
-        </Modal>
-      )}
 
       {/* Mention Menu Modal (@) */}
       <Modal
@@ -1110,16 +904,6 @@ const styles = StyleSheet.create({
   menuItemDesc: {
     fontSize: 11.5,
     marginTop: 2,
-  },
-  shortcutBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  shortcutText: {
-    fontSize: 10,
-    fontWeight: '700',
-    fontFamily: 'monospace',
   },
   avatarCircle: {
     width: 28,
