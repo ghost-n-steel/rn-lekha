@@ -890,11 +890,36 @@ export function getLekhaThemeCss(
       text-overflow: ellipsis;
     }
 
+    .notion-slash-icon.notion-mention-avatar {
+      border-radius: 999px;
+      background: #f43f5e;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .notion-slash-icon.notion-wiki-badge {
+      background: ${isDark ? '#1e1b4b' : '#e0e7ff'};
+      color: ${isDark ? '#c7d2fe' : '#4f46e5'};
+      font-weight: 800;
+    }
+
     .notion-slash-shortcut {
       font-size: 11px;
       color: ${menuMuted};
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       flex-shrink: 0;
+    }
+
+    .notion-slash-meta {
+      font-size: 11px;
+      color: ${menuMuted};
+      flex-shrink: 0;
+      max-width: 110px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .notion-slash-empty {

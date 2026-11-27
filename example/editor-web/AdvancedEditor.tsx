@@ -785,8 +785,55 @@ const SLASH_MENU_ITEMS: SlashMenuItem[] = [
   },
 ];
 
-interface SlashPopupState {
+interface MentionOption {
+  id: string;
+  name: string;
+  role: string;
+  initials: string;
+}
+
+interface WikiLinkOption {
+  id: string;
+  title: string;
+  category: string;
+  pageId: string;
+}
+
+const DEFAULT_MENTIONS: MentionOption[] = [
+  { id: 'alex', name: 'Alex Rivera', role: 'Lead Architect', initials: 'AR' },
+  { id: 'sarah', name: 'Sarah Chen', role: 'Product Design', initials: 'SC' },
+  { id: 'david', name: 'David Kim', role: 'Frontend Engineer', initials: 'DK' },
+  { id: 'elena', name: 'Elena Rostova', role: 'QA & Testing', initials: 'ER' },
+  { id: 'today', name: 'Today', role: 'Date Anchor', initials: 'TD' },
+  { id: 'tomorrow', name: 'Tomorrow', role: 'Due Date', initials: 'TM' },
+];
+
+const DEFAULT_WIKILINKS: WikiLinkOption[] = [
+  { id: '1', title: 'Product Roadmap 2026', category: 'Planning', pageId: 'roadmap-2026' },
+  { id: '2', title: 'Design System & Tokens', category: 'Design', pageId: 'design-system' },
+  { id: '3', title: 'Architecture & Tech Stack', category: 'Engineering', pageId: 'tech-stack' },
+  { id: '4', title: 'Sprint Review Notes', category: 'Meetings', pageId: 'sprint-review' },
+  { id: '5', title: 'Security & Auth Specification', category: 'DevOps', pageId: 'security-spec' },
+];
+
+type InlineMenuMode = 'slash' | 'mention' | 'wikilink';
+
+interface InlineMenuItem {
+  id: string;
+  label: string;
+  description: string;
+  category: string;
+  iconText: string;
+  shortcut?: string;
+  meta?: string;
+  mention?: MentionOption;
+  wikiLink?: WikiLinkOption;
+}
+
+interface InlinePopupState {
   open: boolean;
+  mode: InlineMenuMode;
+  triggerChar: '/' | '@' | '[[' | '#' | null;
   query: string;
   startPos: number;
   left: number;
@@ -798,8 +845,10 @@ interface SlashPopupState {
   lineHeight: number;
 }
 
-const INITIAL_SLASH_STATE: SlashPopupState = {
+const INITIAL_MENU_STATE: InlinePopupState = {
   open: false,
+  mode: 'slash',
+  triggerChar: null,
   query: '',
   startPos: -1,
   left: 24,
@@ -812,40 +861,87 @@ const INITIAL_SLASH_STATE: SlashPopupState = {
 };
 
 export const AdvancedEditor: React.FC = () => {
-  const [slashState, setSlashState] = useState<SlashPopupState>(INITIAL_SLASH_STATE);
+  const [menuState, setMenuState] = useState<InlinePopupState>(INITIAL_MENU_STATE);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [tooltipTop, setTooltipTop] = useState<number | null>(null);
+  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>(DEFAULT_MENTIONS);
+  const [wikiLinkOptions, setWikiLinkOptions] = useState<WikiLinkOption[]>(DEFAULT_WIKILINKS);
 
-  const slashStateRef = useRef<SlashPopupState>(INITIAL_SLASH_STATE);
+  const menuStateRef = useRef<InlinePopupState>(INITIAL_MENU_STATE);
   const selectedIndexRef = useRef(0);
-  const filteredItemsRef = useRef<SlashMenuItem[]>(SLASH_MENU_ITEMS);
-  const dismissedSlashPosRef = useRef<number | null>(null);
+  const filteredItemsRef = useRef<InlineMenuItem[]>([]);
+  const dismissedTriggerRef = useRef<{ mode: InlineMenuMode; startPos: number } | null>(null);
+  const manualMenuLockRef = useRef<{ mode: 'mention' | 'wikilink'; startPos: number } | null>(null);
   const menuCardRef = useRef<HTMLDivElement | null>(null);
-  const execSlashActionRef = useRef<(actionId: string) => void>(() => {});
+  const execMenuActionRef = useRef<(item: InlineMenuItem) => void>(() => {});
 
-  const filteredItems = SLASH_MENU_ITEMS.filter((item) => {
-    const q = slashState.query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      item.label.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.category.toLowerCase().includes(q) ||
-      (item.shortcut && item.shortcut.includes(q))
-    );
-  });
+  const q = menuState.query.trim().toLowerCase();
 
-  slashStateRef.current = slashState;
+  const filteredItems: InlineMenuItem[] =
+    menuState.mode === 'mention'
+      ? mentionOptions
+          .filter(
+            (m) =>
+              !q ||
+              m.name.toLowerCase().includes(q) ||
+              m.role.toLowerCase().includes(q)
+          )
+          .map((m) => ({
+            id: m.id,
+            label: m.name,
+            description: `Mention @${m.name} (${m.role})`,
+            category: 'Mention member',
+            iconText: m.initials,
+            meta: m.role,
+            mention: m,
+          }))
+      : menuState.mode === 'wikilink'
+      ? wikiLinkOptions
+          .filter(
+            (w) =>
+              !q ||
+              w.title.toLowerCase().includes(q) ||
+              w.category.toLowerCase().includes(q)
+          )
+          .map((w) => ({
+            id: w.id,
+            label: w.title,
+            description: `Link note / page: ${w.title} (${w.category})`,
+            category: 'Link note / page',
+            iconText: '#',
+            meta: w.category,
+            wikiLink: w,
+          }))
+      : SLASH_MENU_ITEMS.filter((item) => {
+          if (!q) return true;
+          return (
+            item.label.toLowerCase().includes(q) ||
+            item.description.toLowerCase().includes(q) ||
+            item.category.toLowerCase().includes(q) ||
+            (item.shortcut && item.shortcut.includes(q))
+          );
+        });
+
+  menuStateRef.current = menuState;
   filteredItemsRef.current = filteredItems;
   selectedIndexRef.current = Math.min(
     selectedIndex,
     Math.max(0, filteredItems.length - 1)
   );
 
-  const closeSlashMenu = (rememberPos: boolean = false) => {
-    if (rememberPos && slashStateRef.current.startPos >= 0) {
-      dismissedSlashPosRef.current = slashStateRef.current.startPos;
+  const closeInlineMenu = (rememberPos: boolean = false) => {
+    manualMenuLockRef.current = null;
+    if (
+      rememberPos &&
+      menuStateRef.current.triggerChar !== null &&
+      menuStateRef.current.startPos >= 0
+    ) {
+      dismissedTriggerRef.current = {
+        mode: menuStateRef.current.mode,
+        startPos: menuStateRef.current.startPos,
+      };
     }
-    setSlashState(INITIAL_SLASH_STATE);
+    setMenuState(INITIAL_MENU_STATE);
   };
 
   const editor = useTenTap({
@@ -876,12 +972,12 @@ export const AdvancedEditor: React.FC = () => {
           spellcheck: 'false',
         },
         handleKeyDown: (_view: any, event: KeyboardEvent) => {
-          if (!slashStateRef.current.open) return false;
+          if (!menuStateRef.current.open) return false;
           const items = filteredItemsRef.current;
 
           if (event.key === 'Escape') {
             event.preventDefault();
-            closeSlashMenu(true);
+            closeInlineMenu(true);
             return true;
           }
 
@@ -905,7 +1001,7 @@ export const AdvancedEditor: React.FC = () => {
             const chosen = items[selectedIndexRef.current];
             if (chosen) {
               event.preventDefault();
-              execSlashActionRef.current(chosen.id);
+              execMenuActionRef.current(chosen);
               return true;
             }
           }
@@ -918,7 +1014,7 @@ export const AdvancedEditor: React.FC = () => {
 
   // Keep selected item scrolled into view & align side tooltip vertically
   useEffect(() => {
-    if (!slashState.open || !menuCardRef.current) {
+    if (!menuState.open || !menuCardRef.current) {
       setTooltipTop(null);
       return;
     }
@@ -932,7 +1028,7 @@ export const AdvancedEditor: React.FC = () => {
     } else {
       setTooltipTop(null);
     }
-  }, [slashState.open, slashState.query, selectedIndex]);
+  }, [menuState.open, menuState.mode, menuState.query, selectedIndex, filteredItems.length]);
 
   useEffect(() => {
     if (!editor) return;
@@ -980,12 +1076,119 @@ export const AdvancedEditor: React.FC = () => {
       return false;
     };
 
-    // Helper: Atomic Slash Command execution (guarantees '/' and query text NEVER stay behind)
-    const runSlashAction = (actionId: string) => {
-      dismissedSlashPosRef.current = null;
-      setSlashState(INITIAL_SLASH_STATE);
+    // Sync custom mentions & wikiLinks props from RN/Web host
+    (window as any).tiptapSetSuggestions = (payload: {
+      mentions?: MentionOption[];
+      wikiLinks?: WikiLinkOption[];
+    }) => {
+      if (Array.isArray(payload?.mentions)) {
+        setMentionOptions(payload.mentions);
+      }
+      if (Array.isArray(payload?.wikiLinks)) {
+        setWikiLinkOptions(payload.wikiLinks);
+      }
+    };
 
-      const range = getTriggerRange('/');
+    const computePopupGeometry = (anchorPos: number, caretPos: number) => {
+      let startCoords = { left: 24, top: 24, bottom: 48, right: 24 };
+      let caretCoords = { left: 24, top: 24, bottom: 48, right: 24 };
+      try {
+        startCoords = editor.view.coordsAtPos(anchorPos);
+        caretCoords = editor.view.coordsAtPos(caretPos);
+      } catch (_) {}
+      const menuWidth = Math.min(296, Math.max(220, window.innerWidth - 24));
+      const estimatedHeight = 320;
+      const spaceBelow = window.innerHeight - caretCoords.bottom;
+      const openAbove = spaceBelow < estimatedHeight && startCoords.top > estimatedHeight;
+      const left = Math.max(
+        12,
+        Math.min(startCoords.left, window.innerWidth - menuWidth - 12)
+      );
+      const top = openAbove
+        ? Math.max(12, startCoords.top - estimatedHeight - 6)
+        : caretCoords.bottom + 6;
+      return {
+        left,
+        top,
+        above: openAbove,
+        caretRight: caretCoords.right,
+        caretTop: caretCoords.top,
+        caretBottom: caretCoords.bottom,
+        lineHeight: Math.max(18, caretCoords.bottom - caretCoords.top),
+      };
+    };
+
+    const openManualInlineMenu = (mode: 'mention' | 'wikilink') => {
+      editor.commands.focus();
+      const from = editor.state.selection.from;
+      dismissedTriggerRef.current = null;
+      manualMenuLockRef.current = { mode, startPos: from };
+      const geo = computePopupGeometry(from, from);
+      setSelectedIndex(0);
+      setMenuState({
+        open: true,
+        mode,
+        triggerChar: null,
+        query: '',
+        startPos: from,
+        ...geo,
+      });
+    };
+
+    (window as any).tiptapOpenMentionMenu = () => openManualInlineMenu('mention');
+    (window as any).tiptapOpenWikiLinkMenu = () => openManualInlineMenu('wikilink');
+
+    // Helper: Atomic Menu Action execution (guarantees trigger characters & query NEVER stay behind)
+    const runMenuAction = (item: InlineMenuItem) => {
+      const activePopup = menuStateRef.current;
+      dismissedTriggerRef.current = null;
+      manualMenuLockRef.current = null;
+      setMenuState(INITIAL_MENU_STATE);
+
+      const getActiveRange = () => {
+        if (activePopup.triggerChar && activePopup.startPos >= 0) {
+          const to = editor.state.selection.from;
+          if (to >= activePopup.startPos) {
+            return { from: activePopup.startPos, to };
+          }
+        }
+        return null;
+      };
+
+      if (activePopup.mode === 'mention' && item.mention) {
+        const range = getActiveRange() || getTriggerRange('@');
+        const chain = editor.chain().focus();
+        if (range) chain.deleteRange(range);
+        chain
+          .insertContent([
+            {
+              type: 'mention',
+              attrs: { id: item.mention.id, label: item.mention.name },
+            },
+            { type: 'text', text: ' ' },
+          ])
+          .run();
+        return;
+      }
+
+      if (activePopup.mode === 'wikilink' && item.wikiLink) {
+        const range = getActiveRange() || getTriggerRange('[[') || getTriggerRange('#');
+        const chain = editor.chain().focus();
+        if (range) chain.deleteRange(range);
+        chain
+          .insertContent([
+            {
+              type: 'wikiLink',
+              attrs: { title: item.wikiLink.title, pageId: item.wikiLink.pageId },
+            },
+            { type: 'text', text: ' ' },
+          ])
+          .run();
+        return;
+      }
+
+      const actionId = item.id;
+      const range = getActiveRange() || getTriggerRange('/');
       if (actionId === 'bookmark') {
         if (range) editor.chain().focus().deleteRange(range).run();
         postEditorMessage({ type: 'OPEN_BOOKMARK_MODAL' });
@@ -1053,8 +1256,11 @@ export const AdvancedEditor: React.FC = () => {
       }
     };
 
-    execSlashActionRef.current = runSlashAction;
-    (window as any).tiptapExecSlashAction = runSlashAction;
+    execMenuActionRef.current = runMenuAction;
+    (window as any).tiptapExecSlashAction = (actionId: string) => {
+      const found = SLASH_MENU_ITEMS.find((i) => i.id === actionId);
+      if (found) runMenuAction(found);
+    };
 
     // Helper: Insert YouTube preview card
     (window as any).tiptapInsertYoutube = (url: string, title?: string) => {
@@ -1194,8 +1400,8 @@ export const AdvancedEditor: React.FC = () => {
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
 
-      if (slashStateRef.current.open && !target.closest('.notion-slash-menu-shell')) {
-        closeSlashMenu(true);
+      if (menuStateRef.current.open && !target.closest('.notion-slash-menu-shell')) {
+        closeInlineMenu(true);
       }
 
       const wikiEl = target.closest('.wikilink-chip');
@@ -1253,95 +1459,101 @@ export const AdvancedEditor: React.FC = () => {
         chars,
       });
 
-      // Check WikiLink: [[
-      const wikiIdx = textBefore.lastIndexOf('[[');
-      if (wikiIdx !== -1 && !textBefore.substring(wikiIdx).includes(']]')) {
-        const wq = textBefore.substring(wikiIdx + 2);
-        setSlashState(INITIAL_SLASH_STATE);
-        postEditorMessage({
-          type: 'WIKILINK_TRIGGER',
-          query: wq,
-        });
+      // Keep toolbar-opened Mention / WikiLink menu pinned if cursor hasn't moved away
+      if (manualMenuLockRef.current && manualMenuLockRef.current.startPos === from) {
+        return;
+      }
+      manualMenuLockRef.current = null;
+
+      // Detect nearest active Notion-style inline trigger: [[, #, @, or /
+      const insideCodeBlock = editor.isActive('codeBlock');
+      const candidates: {
+        mode: InlineMenuMode;
+        triggerChar: '/' | '@' | '[[' | '#';
+        idx: number;
+        len: number;
+      }[] = [];
+
+      if (!insideCodeBlock) {
+        const wikiIdx = textBefore.lastIndexOf('[[');
+        if (wikiIdx !== -1 && !textBefore.substring(wikiIdx).includes(']]')) {
+          const wq = textBefore.substring(wikiIdx + 2);
+          if (!wq.includes('\n')) {
+            candidates.push({ mode: 'wikilink', triggerChar: '[[', idx: wikiIdx, len: 2 });
+          }
+        }
+
+        const hashIdx = textBefore.lastIndexOf('#');
+        if (
+          hashIdx !== -1 &&
+          (hashIdx === 0 || /\s/.test(textBefore[hashIdx - 1])) &&
+          textBefore[hashIdx - 1] !== '#'
+        ) {
+          const hq = textBefore.substring(hashIdx + 1);
+          if (!hq.includes(' ') && !hq.includes('\n') && !hq.startsWith('#')) {
+            candidates.push({ mode: 'wikilink', triggerChar: '#', idx: hashIdx, len: 1 });
+          }
+        }
+
+        const atIdx = textBefore.lastIndexOf('@');
+        if (atIdx !== -1 && (atIdx === 0 || /\s/.test(textBefore[atIdx - 1]))) {
+          const mq = textBefore.substring(atIdx + 1);
+          if (!mq.includes(' ') && !mq.includes('\n')) {
+            candidates.push({ mode: 'mention', triggerChar: '@', idx: atIdx, len: 1 });
+          }
+        }
+
+        const slashIdx = textBefore.lastIndexOf('/');
+        if (slashIdx !== -1 && (slashIdx === 0 || /\s/.test(textBefore[slashIdx - 1]))) {
+          const sq = textBefore.substring(slashIdx + 1);
+          if (!sq.includes(' ') && !sq.includes('\n')) {
+            candidates.push({ mode: 'slash', triggerChar: '/', idx: slashIdx, len: 1 });
+          }
+        }
+      }
+
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => b.idx - a.idx);
+        const winner = candidates[0];
+        const query = textBefore.substring(winner.idx + winner.len);
+        const startPos = from - (textBefore.length - winner.idx);
+
+        if (
+          dismissedTriggerRef.current &&
+          dismissedTriggerRef.current.mode === winner.mode &&
+          dismissedTriggerRef.current.startPos === startPos
+        ) {
+          return;
+        }
+        dismissedTriggerRef.current = null;
+
+        try {
+          const geo = computePopupGeometry(startPos, from);
+          setMenuState((prev) => {
+            if (prev.query !== query || prev.mode !== winner.mode || !prev.open) {
+              setSelectedIndex(0);
+            }
+            return {
+              open: true,
+              mode: winner.mode,
+              triggerChar: winner.triggerChar,
+              query,
+              startPos,
+              ...geo,
+            };
+          });
+        } catch (_) {}
         return;
       }
 
-      // Check Mention: @
-      const atIdx = textBefore.lastIndexOf('@');
-      if (atIdx !== -1 && (atIdx === 0 || /\s/.test(textBefore[atIdx - 1]))) {
-        const mq = textBefore.substring(atIdx + 1);
-        if (!mq.includes(' ')) {
-          setSlashState(INITIAL_SLASH_STATE);
-          postEditorMessage({
-            type: 'MENTION_TRIGGER',
-            query: mq,
-          });
-          return;
-        }
-      }
-
-      // Check Inline Notion Slash Command: /
-      const insideCodeBlock = editor.isActive('codeBlock');
-      const slashIdx = textBefore.lastIndexOf('/');
-      if (
-        !insideCodeBlock &&
-        slashIdx !== -1 &&
-        (slashIdx === 0 || /\s/.test(textBefore[slashIdx - 1]))
-      ) {
-        const sq = textBefore.substring(slashIdx + 1);
-        if (!sq.includes(' ') && !sq.includes('\n')) {
-          const slashStartPos = from - (textBefore.length - slashIdx);
-          if (dismissedSlashPosRef.current === slashStartPos) {
-            return;
-          }
-          dismissedSlashPosRef.current = null;
-
-          try {
-            const startCoords = editor.view.coordsAtPos(slashStartPos);
-            const caretCoords = editor.view.coordsAtPos(from);
-            const menuWidth = Math.min(296, Math.max(220, window.innerWidth - 24));
-            const estimatedHeight = 320;
-            const spaceBelow = window.innerHeight - caretCoords.bottom;
-            const openAbove = spaceBelow < estimatedHeight && startCoords.top > estimatedHeight;
-            const left = Math.max(
-              12,
-              Math.min(startCoords.left, window.innerWidth - menuWidth - 12)
-            );
-            const top = openAbove
-              ? Math.max(12, startCoords.top - estimatedHeight - 6)
-              : caretCoords.bottom + 6;
-
-            setSlashState((prev) => {
-              if (prev.query !== sq || !prev.open) {
-                setSelectedIndex(0);
-              }
-              return {
-                open: true,
-                query: sq,
-                startPos: slashStartPos,
-                left,
-                top,
-                above: openAbove,
-                caretRight: caretCoords.right,
-                caretTop: caretCoords.top,
-                caretBottom: caretCoords.bottom,
-                lineHeight: Math.max(18, caretCoords.bottom - caretCoords.top),
-              };
-            });
-          } catch (_) {}
-          return;
-        }
-      }
-
-      dismissedSlashPosRef.current = null;
-      setSlashState(INITIAL_SLASH_STATE);
-      postEditorMessage({
-        type: 'CLOSE_TRIGGERS',
-      });
+      dismissedTriggerRef.current = null;
+      setMenuState(INITIAL_MENU_STATE);
     };
 
     editor.on('update', reportStatsAndTriggers);
     editor.on('selectionUpdate', reportStatsAndTriggers);
 
+    postEditorMessage({ type: 'EDITOR_READY' });
     setTimeout(reportStatsAndTriggers, 200);
 
     return () => {
@@ -1352,9 +1564,16 @@ export const AdvancedEditor: React.FC = () => {
   }, [editor]);
 
   // Group filtered items preserving section order
-  const sections: { title: string; items: { item: SlashMenuItem; flatIndex: number }[] }[] = [];
+  const sectionOrder =
+    menuState.mode === 'mention'
+      ? ['Mention member']
+      : menuState.mode === 'wikilink'
+      ? ['Link note / page']
+      : ['Basic blocks', 'Blocks', 'Media'];
+
+  const sections: { title: string; items: { item: InlineMenuItem; flatIndex: number }[] }[] = [];
   let runningIdx = 0;
-  for (const cat of ['Basic blocks', 'Blocks', 'Media'] as const) {
+  for (const cat of sectionOrder) {
     const groupItems = filteredItems.filter((it) => it.category === cat);
     if (groupItems.length > 0) {
       sections.push({
@@ -1368,10 +1587,17 @@ export const AdvancedEditor: React.FC = () => {
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 800;
   const menuWidth = Math.min(296, Math.max(220, viewportWidth - 24));
   const tooltipWidth = 176;
-  const canShowTooltipRight = slashState.left + menuWidth + 8 + tooltipWidth + 12 <= viewportWidth;
-  const canShowTooltipLeft = slashState.left - 8 - tooltipWidth >= 12;
+  const canShowTooltipRight = menuState.left + menuWidth + 8 + tooltipWidth + 12 <= viewportWidth;
+  const canShowTooltipLeft = menuState.left - 8 - tooltipWidth >= 12;
   const showTooltip = canShowTooltipRight || canShowTooltipLeft;
-  const tooltipLeft = canShowTooltipRight ? slashState.left + menuWidth + 8 : slashState.left - tooltipWidth - 8;
+  const tooltipLeft = canShowTooltipRight ? menuState.left + menuWidth + 8 : menuState.left - tooltipWidth - 8;
+
+  const emptyMessage =
+    menuState.mode === 'mention'
+      ? 'No matching members'
+      : menuState.mode === 'wikilink'
+      ? 'No matching pages'
+      : 'No matching blocks';
 
   return (
     <>
@@ -1380,36 +1606,36 @@ export const AdvancedEditor: React.FC = () => {
         className={(window as any).dynamicHeight ? 'dynamic-height' : undefined}
       />
 
-      {/* Inline "Type to search" ghost hint immediately after '/' */}
-      {slashState.open && slashState.query === '' && (
+      {/* Inline "Type to search" ghost hint immediately after '/', '@', '#', or '[[' */}
+      {menuState.open && menuState.triggerChar !== null && menuState.query === '' && (
         <div
           className="notion-slash-type-hint"
           style={{
-            left: slashState.caretRight + 2,
-            top: slashState.caretTop,
-            height: slashState.lineHeight,
-            lineHeight: `${slashState.lineHeight}px`,
+            left: menuState.caretRight + 2,
+            top: menuState.caretTop,
+            height: menuState.lineHeight,
+            lineHeight: `${menuState.lineHeight}px`,
           }}
         >
           Type to search
         </div>
       )}
 
-      {/* Notion-style Floating Slash Command Menu */}
-      {slashState.open && (
+      {/* Unified Notion-style Floating Inline Command / Mention / WikiLink Menu */}
+      {menuState.open && (
         <div className="notion-slash-menu-shell">
           <div
             ref={menuCardRef}
             className="notion-slash-menu"
             style={{
-              left: slashState.left,
-              top: slashState.top,
+              left: menuState.left,
+              top: menuState.top,
             }}
             onMouseDown={(e) => e.preventDefault()}
           >
             <div className="notion-slash-scroll">
               {sections.length === 0 ? (
-                <div className="notion-slash-empty">No matching blocks</div>
+                <div className="notion-slash-empty">{emptyMessage}</div>
               ) : (
                 sections.map((section, sIdx) => (
                   <div
@@ -1419,6 +1645,12 @@ export const AdvancedEditor: React.FC = () => {
                     <div className="notion-slash-section-title">{section.title}</div>
                     {section.items.map(({ item, flatIndex }) => {
                       const isActive = flatIndex === selectedIndexRef.current;
+                      const iconClass =
+                        menuState.mode === 'mention'
+                          ? 'notion-slash-icon notion-mention-avatar'
+                          : menuState.mode === 'wikilink'
+                          ? 'notion-slash-icon notion-wiki-badge'
+                          : 'notion-slash-icon';
                       return (
                         <button
                           key={item.id}
@@ -1433,16 +1665,18 @@ export const AdvancedEditor: React.FC = () => {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            execSlashActionRef.current(item.id);
+                            execMenuActionRef.current(item);
                           }}
                         >
                           <span className="notion-slash-item-left">
-                            <span className="notion-slash-icon">{item.iconText}</span>
+                            <span className={iconClass}>{item.iconText}</span>
                             <span className="notion-slash-label">{item.label}</span>
                           </span>
-                          {item.shortcut && (
+                          {item.shortcut ? (
                             <span className="notion-slash-shortcut">{item.shortcut}</span>
-                          )}
+                          ) : item.meta ? (
+                            <span className="notion-slash-meta">{item.meta}</span>
+                          ) : null}
                         </button>
                       );
                     })}
@@ -1461,7 +1695,7 @@ export const AdvancedEditor: React.FC = () => {
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                closeSlashMenu(true);
+                closeInlineMenu(true);
               }}
             >
               <span>Close menu</span>
