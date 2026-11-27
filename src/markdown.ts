@@ -1,3 +1,4 @@
+import { getLanguageSelectOptionsHtml, resolveLanguageId } from './syntaxHighlighter';
 /**
  * High-performance, zero-dependency HTML <-> Markdown serializer for rn-lekha
  */

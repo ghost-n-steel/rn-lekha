@@ -5,20 +5,35 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html"
   },
   "dependencies": {
+    "@10play/react-native-web-webview": "^0.0.3",
+    "@10play/tentap-editor": "^1.1.0",
+    "@tiptap/extension-character-count": "^3.35.0",
+    "@tiptap/extension-code-block-lowlight": "^3.35.0",
+    "@tiptap/extension-mention": "^3.35.0",
+    "@tiptap/extension-placeholder": "^3.35.0",
+    "@tiptap/extension-youtube": "^3.35.0",
     "expo": "^58.0.25",
+    "expo-crypto": "^58.0.8",
     "expo-status-bar": "^2.1.0",
+    "lowlight": "^3.3.0",
     "react": "^19.3.0",
+    "react-dom": "^19.3.1",
     "react-native": "^0.88.1",
+    "react-native-web": "^0.21.4",
     "react-native-webview": "^14.0.1",
     "rn-lekha": "file:.."
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@types/react": "~19.3.0",
-    "typescript": "^5.3.3"
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.3.3",
+    "vite": "^8.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
   },
   "private": true
 }

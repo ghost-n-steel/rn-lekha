@@ -1,10 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
-  FlatList,
   LayoutChangeEvent,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
@@ -19,15 +16,19 @@ import {
   SlashCommandItem,
 } from './types';
 
-const DEFAULT_SLASH_ITEMS: SlashCommandItem[] = [
+export const DEFAULT_SLASH_ITEMS: SlashCommandItem[] = [
+  { id: 'p', label: 'Text', description: 'Plain body text paragraph', icon: '¶', command: 'p' },
   { id: 'h1', label: 'Heading 1', description: 'Large section heading', icon: 'H1', command: 'h1' },
   { id: 'h2', label: 'Heading 2', description: 'Medium section heading', icon: 'H2', command: 'h2' },
   { id: 'h3', label: 'Heading 3', description: 'Small section heading', icon: 'H3', command: 'h3' },
   { id: 'task', label: 'To-do List', description: 'Track tasks with checkboxes', icon: '☑', command: 'task' },
   { id: 'ul', label: 'Bullet List', description: 'Create a bulleted list', icon: '•', command: 'ul' },
   { id: 'ol', label: 'Numbered List', description: 'Create a numbered list', icon: '1.', command: 'ol' },
-  { id: 'blockquote', label: 'Quote', description: 'Capture a quote or callout', icon: '”', command: 'blockquote' },
-  { id: 'code', label: 'Code Block', description: 'Code snippet with copy button', icon: '</>', command: 'code' },
+  { id: 'blockquote', label: 'Quote', description: 'Capture a quote or citation', icon: '”', command: 'blockquote' },
+  { id: 'code', label: 'Code Block', description: 'Code block with language select & copy', icon: '</>', command: 'code' },
+  { id: 'callout', label: 'Callout', description: 'Notion-style highlight callout block', icon: '💡', command: 'callout' },
+  { id: 'bookmark', label: 'Web Bookmark', description: 'Rich web link preview card', icon: '🔗', command: 'bookmark' },
+  { id: 'video', label: 'Video Embed', description: 'Embed responsive YouTube player', icon: '▶', command: 'video' },
   { id: 'hr', label: 'Divider', description: 'Visual horizontal divider', icon: '―', command: 'hr' },
 ];
 
@@ -54,7 +55,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     ref: React.Ref<LekhaEditorRef>
   ) => {
     const webViewRef = useRef<any>(null);
-    const { colors, isDark } = useLekhaTheme(theme);
+    const { colors } = useLekhaTheme(theme);
     const activeCommandsRef = useRef<FormatCommand[]>([]);
     const subscribersRef = useRef<Set<(commands: FormatCommand[]) => void>>(new Set());
     const focusSubscribersRef = useRef<Set<(focused: boolean) => void>>(new Set());
@@ -78,13 +79,6 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     const currentHtmlRef = useRef<string>(effectiveInitialContent);
     const currentTextRef = useRef<string>('');
-
-    // Slash command state
-    const [slashEvent, setSlashEvent] = useState<SlashCommandEvent | null>(null);
-    const [containerLayout, setContainerLayout] = useState<{ width: number; height: number }>({
-      width: 0,
-      height: 0,
-    });
 
     const updateActiveCommands = (commands: FormatCommand[]) => {
       activeCommandsRef.current = commands;
@@ -115,7 +109,13 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         } else if (cmd === 'blockquote') {
           webViewRef.current?.injectJavaScript(`window.insertBlockquote(); true;`);
         } else if (cmd === 'code') {
-          webViewRef.current?.injectJavaScript(`window.insertCodeBlock('js', ''); true;`);
+          webViewRef.current?.injectJavaScript(`window.insertCodeBlock('javascript', ''); true;`);
+        } else if (cmd === 'callout') {
+          webViewRef.current?.injectJavaScript(`window.insertCallout(${JSON.stringify(val || '')}); true;`);
+        } else if (cmd === 'bookmark') {
+          webViewRef.current?.injectJavaScript(`window.insertBookmark(${JSON.stringify(val || '')}); true;`);
+        } else if (cmd === 'video') {
+          webViewRef.current?.injectJavaScript(`window.insertVideo(${JSON.stringify(val || '')}); true;`);
         } else if (cmd === 'hr') {
           webViewRef.current?.injectJavaScript(`window.insertHorizontalRule(); true;`);
         } else if (cmd === 'task') {
@@ -180,12 +180,27 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       },
       insertCodeBlock: (lang?: string, code?: string) => {
         webViewRef.current?.injectJavaScript(
-          `window.insertCodeBlock(${JSON.stringify(lang || 'js')}, ${JSON.stringify(code || '')}); true;`
+          `window.insertCodeBlock(${JSON.stringify(lang || 'javascript')}, ${JSON.stringify(code || '')}); true;`
         );
       },
-      insertSlashCommand: (command: FormatCommand | string) => {
+      insertCallout: (text?: string) => {
         webViewRef.current?.injectJavaScript(
-          `window.insertSlashCommand(${JSON.stringify(command)}); true;`
+          `window.insertCallout(${JSON.stringify(text || '')}); true;`
+        );
+      },
+      insertBookmark: (url?: string, title?: string) => {
+        webViewRef.current?.injectJavaScript(
+          `window.insertBookmark(${JSON.stringify(url || '')}, ${JSON.stringify(title || '')}); true;`
+        );
+      },
+      insertVideo: (url?: string) => {
+        webViewRef.current?.injectJavaScript(
+          `window.insertVideo(${JSON.stringify(url || '')}); true;`
+        );
+      },
+      insertSlashCommand: (command: FormatCommand | string, extra?: string) => {
+        webViewRef.current?.injectJavaScript(
+          `window.insertSlashCommand(${JSON.stringify(command)}, ${JSON.stringify(extra || '')}); true;`
         );
       },
       setContent: (html: string) => {
@@ -272,13 +287,11 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           notifyFocusChange(false);
           if (onBlur) onBlur();
         } else if (data.type === 'KEYBOARD_CHANGE') {
+          notifyKeyboardChange(!!data.visible, data.height || 0);
           notifyFocusChange(!!data.visible);
         } else if (data.type === 'ACTIVE_COMMANDS_CHANGE' && Array.isArray(data.commands)) {
           updateActiveCommands(data.commands);
         } else if (data.type === 'SLASH_COMMAND') {
-          if (enableSlashCommands) {
-            setSlashEvent(data);
-          }
           if (onSlashCommand) {
             onSlashCommand(data);
           }
@@ -307,13 +320,6 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       }
     };
 
-    const handleSelectSlashItem = (item: SlashCommandItem) => {
-      webViewRef.current?.injectJavaScript(
-        `window.insertSlashCommand(${JSON.stringify(item.command)}); true;`
-      );
-      setSlashEvent({ active: false });
-    };
-
     const isEffectiveReadOnly = readOnly || preview;
     const initialHtmlRef = useRef<string | null>(null);
     if (!initialHtmlRef.current) {
@@ -328,39 +334,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const html = initialHtmlRef.current;
     const WebViewComponent = WebView as any;
 
-    const filteredSlashItems = slashEvent?.active
-      ? DEFAULT_SLASH_ITEMS.filter((item) => {
-          const q = (slashEvent.query || '').toLowerCase().trim();
-          if (!q) return true;
-          return (
-            item.label.toLowerCase().includes(q) ||
-            item.id.toLowerCase().includes(q) ||
-            (item.description && item.description.toLowerCase().includes(q))
-          );
-        })
-      : [];
-
-    const overlayTop = slashEvent?.rect
-      ? Math.min(
-          Math.max(12, slashEvent.rect.bottom + 6),
-          Math.max(12, (containerLayout.height || 300) - 220)
-        )
-      : 50;
-
-    const overlayLeft = slashEvent?.rect
-      ? Math.min(
-          Math.max(12, slashEvent.rect.left),
-          Math.max(12, (containerLayout.width || 300) - 260)
-        )
-      : 16;
-
     return (
       <View
         style={[styles.container, { backgroundColor: colors.background }, style]}
-        onLayout={(e: LayoutChangeEvent) => {
-          const { width, height } = e.nativeEvent.layout;
-          setContainerLayout({ width, height });
-        }}
       >
         <WebViewComponent
           ref={webViewRef}
@@ -371,69 +347,6 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           style={[styles.webview, { backgroundColor: colors.background }]}
           onMessage={handleMessage}
         />
-
-        {/* Floating Slash Command Menu Overlay */}
-        {enableSlashCommands && slashEvent?.active && filteredSlashItems.length > 0 && (
-          <View
-            style={[
-              styles.slashMenuContainer,
-              {
-                top: overlayTop,
-                left: overlayLeft,
-                backgroundColor: isDark ? '#1e293b' : '#ffffff',
-                borderColor: colors.border,
-                shadowColor: isDark ? '#000' : '#64748b',
-              },
-            ]}
-          >
-            <View style={styles.slashMenuHeader}>
-              <Text style={[styles.slashMenuHeaderText, { color: colors.placeholder }]}>
-                BLOCKS {slashEvent.query ? `(${slashEvent.query})` : ''}
-              </Text>
-            </View>
-            <FlatList
-              data={filteredSlashItems}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
-              style={styles.slashMenuList}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.slashMenuItem, { borderBottomColor: colors.divider }]}
-                  onPress={() => handleSelectSlashItem(item)}
-                  activeOpacity={0.7}
-                >
-                  <View
-                    style={[
-                      styles.slashMenuIconBadge,
-                      {
-                        backgroundColor: colors.badgeBg,
-                        borderColor: colors.badgeBorder,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.slashMenuIconText, { color: colors.badgeText }]}>
-                      {item.icon}
-                    </Text>
-                  </View>
-                  <View style={styles.slashMenuItemContent}>
-                    <Text style={[styles.slashMenuItemLabel, { color: colors.text }]}>
-                      {item.label}
-                    </Text>
-                    {item.description && (
-                      <Text
-                        style={[styles.slashMenuItemDesc, { color: colors.placeholder }]}
-                        numberOfLines={1}
-                      >
-                        {item.description}
-                      </Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              )}
-            />
-          </View>
-        )}
       </View>
     );
   }
@@ -448,62 +361,5 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-  },
-  slashMenuContainer: {
-    position: 'absolute',
-    width: 250,
-    maxHeight: 220,
-    borderRadius: 10,
-    borderWidth: 1,
-    elevation: 8,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    overflow: 'hidden',
-    zIndex: 9999,
-  },
-  slashMenuHeader: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(150, 150, 150, 0.2)',
-  },
-  slashMenuHeaderText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  slashMenuList: {
-    maxHeight: 180,
-  },
-  slashMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  slashMenuIconBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  slashMenuIconText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  slashMenuItemContent: {
-    flex: 1,
-  },
-  slashMenuItemLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  slashMenuItemDesc: {
-    fontSize: 11,
-    marginTop: 2,
   },
 });

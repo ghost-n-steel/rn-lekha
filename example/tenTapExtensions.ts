@@ -1,0 +1,739 @@
+export interface SlashItem {
+  id: string;
+  label: string;
+  description: string;
+  category: 'Basic' | 'Structure' | 'Blocks' | 'Media';
+  badge: string;
+  badgeColor?: string;
+  shortcut?: string;
+}
+
+export interface MentionItem {
+  id: string;
+  name: string;
+  role: string;
+  initials: string;
+}
+
+export interface WikiLinkItem {
+  id: string;
+  title: string;
+  category: string;
+  pageId: string;
+}
+
+export const SAMPLE_MENTIONS: MentionItem[] = [
+  { id: 'alex', name: 'Alex Rivera', role: 'Lead Architect', initials: 'AR' },
+  { id: 'sarah', name: 'Sarah Chen', role: 'Product Design', initials: 'SC' },
+  { id: 'david', name: 'David Kim', role: 'Frontend Engineer', initials: 'DK' },
+  { id: 'elena', name: 'Elena Rostova', role: 'QA & Testing', initials: 'ER' },
+  { id: 'today', name: 'Today', role: 'Date Anchor', initials: 'TD' },
+  { id: 'tomorrow', name: 'Tomorrow', role: 'Due Date', initials: 'TM' },
+];
+
+export const SAMPLE_WIKILINKS: WikiLinkItem[] = [
+  { id: '1', title: 'Product Roadmap 2026', category: 'Planning', pageId: 'roadmap-2026' },
+  { id: '2', title: 'Design System & Tokens', category: 'Design', pageId: 'design-system' },
+  { id: '3', title: 'Architecture & Tech Stack', category: 'Engineering', pageId: 'tech-stack' },
+  { id: '4', title: 'Sprint Review Notes', category: 'Meetings', pageId: 'sprint-review' },
+  { id: '5', title: 'Security & Auth Specification', category: 'DevOps', pageId: 'security-spec' },
+];
+
+export const CODE_LANGUAGES = [
+  { label: 'TypeScript', value: 'typescript' },
+  { label: 'JavaScript', value: 'javascript' },
+  { label: 'Python', value: 'python' },
+  { label: 'HTML', value: 'html' },
+  { label: 'CSS', value: 'css' },
+  { label: 'JSON', value: 'json' },
+  { label: 'SQL', value: 'sql' },
+  { label: 'Bash', value: 'bash' },
+  { label: 'Rust', value: 'rust' },
+  { label: 'Go', value: 'go' },
+  { label: 'C++', value: 'cpp' },
+  { label: 'Markdown', value: 'markdown' },
+];
+
+/**
+ * Returns comprehensive, theme-adaptive CSS for the 10tap editor.
+ * Eliminates all placeholder collision bugs and provides reliable touch targets for blocks.
+ */
+export function getTenTapThemeCss(isDark: boolean, isMobile: boolean = false): string {
+  const bg = isDark ? '#09090b' : '#ffffff';
+  const text = isDark ? '#f4f4f5' : '#09090b';
+  const textSecondary = isDark ? '#a1a1aa' : '#64748b';
+  const border = isDark ? '#27272a' : '#e2e8f0';
+  const codeBg = isDark ? '#141416' : '#f8fafc';
+  const codeHeaderBg = isDark ? '#1c1c20' : '#f1f5f9';
+  const codeBorder = isDark ? '#2e2e33' : '#cbd5e1';
+  const caretColor = isDark ? '#818cf8' : '#4f46e5';
+  const emptyPlaceholder = isMobile
+    ? 'Start writing...'
+    : 'Type "/" for commands, or start writing...';
+
+  return `
+    /* === GLOBAL ROOT & PADDING FIX === */
+    html, body {
+      background-color: ${bg} !important;
+      color: ${text} !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      box-sizing: border-box !important;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #root, .tentap-root, #root > div:first-child {
+      background-color: ${bg} !important;
+      color: ${text} !important;
+      box-sizing: border-box !important;
+      scroll-padding-bottom: 140px !important;
+      scroll-behavior: smooth !important;
+    }
+
+    /* Generous margins: text never touches screen edge and Enter never clips */
+    #root .ProseMirror,
+    .tiptap,
+    .ProseMirror {
+      background-color: ${bg} !important;
+      color: ${text} !important;
+      padding: 20px 24px 220px 24px !important;
+      min-height: calc(100vh - 20px) !important;
+      box-sizing: border-box !important;
+      outline: none !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      caret-color: ${caretColor} !important;
+    }
+
+    /* === GHOST PLACEHOLDER SUPPRESSION === */
+    .notion-toggle::before,
+    .notion-toggle *:before,
+    .code-block-wrapper::before,
+    .code-block-wrapper *:before,
+    .notion-callout::before,
+    .notion-callout *:before,
+    .notion-bookmark-container::before,
+    .notion-bookmark-container *:before,
+    .youtube-preview-card::before,
+    .youtube-preview-card *:before,
+    ol::before,
+    ul::before,
+    li::before,
+    ul[data-type="taskList"] li::before,
+    .is-editor-empty:first-child::before,
+    .ProseMirror p.is-empty::before,
+    .ProseMirror p.is-editor-empty::before {
+      content: none !important;
+      display: none !important;
+    }
+
+    /* Only show placeholder when the editor is completely empty on the root paragraph */
+    .ProseMirror > p:only-child.is-empty::before,
+    .ProseMirror.is-editor-empty > p:only-child::before {
+      content: '${emptyPlaceholder}' !important;
+      display: block !important;
+      float: left !important;
+      color: ${textSecondary} !important;
+      pointer-events: none !important;
+      height: 0 !important;
+      opacity: 0.6 !important;
+    }
+
+    /* Typography */
+    .ProseMirror p {
+      color: ${text} !important;
+      font-size: 16px !important;
+      line-height: 1.65 !important;
+      margin: 8px 0 !important;
+    }
+
+    .ProseMirror h1 {
+      color: ${text} !important;
+      font-size: 28px !important;
+      font-weight: 800 !important;
+      line-height: 1.25 !important;
+      margin: 24px 0 12px 0 !important;
+      letter-spacing: -0.5px;
+    }
+
+    .ProseMirror h2 {
+      color: ${text} !important;
+      font-size: 22px !important;
+      font-weight: 700 !important;
+      line-height: 1.3 !important;
+      margin: 20px 0 10px 0 !important;
+      letter-spacing: -0.3px;
+    }
+
+    .ProseMirror h3 {
+      color: ${text} !important;
+      font-size: 18px !important;
+      font-weight: 600 !important;
+      line-height: 1.4 !important;
+      margin: 16px 0 8px 0 !important;
+    }
+
+    .ProseMirror blockquote {
+      border-left: 3px solid ${caretColor} !important;
+      padding-left: 14px !important;
+      margin: 14px 0 !important;
+      color: ${textSecondary} !important;
+      font-style: italic;
+    }
+
+    .ProseMirror ul,
+    .ProseMirror ol {
+      padding-left: 24px !important;
+      margin: 10px 0 !important;
+    }
+
+    .ProseMirror li {
+      margin: 4px 0 !important;
+      line-height: 1.6 !important;
+    }
+
+    /* Task List: clean flex layout, text never hidden behind checkbox */
+    ul[data-type="taskList"], ul.task-list {
+      list-style: none !important;
+      padding-left: 0 !important;
+      margin: 10px 0 !important;
+    }
+
+    ul[data-type="taskList"] li, ul.task-list li {
+      display: flex !important;
+      flex-direction: row !important;
+      align-items: flex-start !important;
+      margin: 6px 0 !important;
+      gap: 10px !important;
+    }
+
+    ul[data-type="taskList"] li label,
+    ul.task-list li label {
+      margin: 0 !important;
+      user-select: none;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      padding-top: 3px;
+    }
+
+    ul[data-type="taskList"] li input[type="checkbox"],
+    ul.task-list li input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border: 2px solid ${border};
+      border-radius: 4px;
+      outline: none;
+      cursor: pointer;
+      background: transparent;
+      margin: 0;
+      position: relative;
+      transition: all 0.15s ease;
+    }
+
+    ul[data-type="taskList"] li input[type="checkbox"]:checked,
+    ul.task-list li input[type="checkbox"]:checked {
+      background: #10b981;
+      border-color: #10b981;
+    }
+
+    ul[data-type="taskList"] li input[type="checkbox"]:checked::after,
+    ul.task-list li input[type="checkbox"]:checked::after {
+      content: "";
+      width: 5px;
+      height: 9px;
+      border: solid #ffffff;
+      border-width: 0 2px 2px 0;
+      position: absolute;
+      top: 1px;
+      left: 5px;
+      transform: rotate(45deg);
+      display: block !important;
+    }
+
+    ul[data-type="taskList"] li > div,
+    ul.task-list li > div {
+      flex: 1 !important;
+      min-width: 0 !important;
+    }
+
+    ul[data-type="taskList"] li[data-checked="true"] > div,
+    ul.task-list li.checked .task-text {
+      text-decoration: line-through !important;
+      color: ${textSecondary} !important;
+    }
+
+    /* Persistent Close Button for blocks (✕) - crisp touch target on mobile & desktop */
+    .block-close-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      border-radius: 6px;
+      border: 1px solid ${border};
+      background: ${isDark ? '#27272a' : '#ffffff'};
+      color: ${textSecondary};
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+      transition: all 0.15s ease;
+      user-select: none;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      z-index: 20;
+    }
+    .block-close-btn:hover,
+    .block-close-btn:active {
+      background: #ef4444;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+
+    /* Inline code styling */
+    .ProseMirror code {
+      background: ${isDark ? '#27272a' : '#f1f5f9'};
+      color: ${isDark ? '#f472b6' : '#db2777'};
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+    }
+
+    /* CodeBlock Lowlight with Language Dropdown & Copy Button */
+    .code-block-wrapper {
+      position: relative;
+      background: ${codeBg};
+      border: 1px solid ${codeBorder};
+      border-radius: 8px;
+      margin: 16px 0;
+      overflow: hidden;
+    }
+
+    .code-block-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 12px;
+      background: ${codeHeaderBg};
+      border-bottom: 1px solid ${codeBorder};
+      user-select: none;
+    }
+
+    .code-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .code-badge-icon {
+      font-size: 11px;
+      font-weight: 800;
+      color: #8b5cf6;
+      font-family: monospace;
+    }
+
+    .code-lang-select {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: ${text};
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 4px;
+      cursor: pointer;
+      outline: none;
+      font-family: inherit;
+    }
+    .code-lang-select:hover, .code-lang-select:focus {
+      background: ${isDark ? '#27272a' : '#e2e8f0'};
+      border-color: ${border};
+    }
+    .code-lang-select option {
+      background: ${isDark ? '#1c1c20' : '#ffffff'};
+      color: ${text};
+    }
+
+    .code-header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .copy-btn {
+      background: transparent;
+      border: 1px solid ${border};
+      border-radius: 4px;
+      color: ${textSecondary};
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      cursor: pointer;
+      outline: none;
+      transition: all 0.15s ease;
+    }
+    .copy-btn:hover {
+      background: ${isDark ? '#27272a' : '#e2e8f0'};
+      color: ${text};
+    }
+
+    .code-block-wrapper pre {
+      margin: 0 !important;
+      padding: 12px 14px !important;
+      background: transparent !important;
+      overflow-x: auto !important;
+    }
+
+    .code-block-wrapper code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+      font-size: 13.5px !important;
+      line-height: 1.55 !important;
+      color: ${text} !important;
+      background: transparent !important;
+      padding: 0 !important;
+      display: block !important;
+      border-radius: 0 !important;
+    }
+
+    /* Placeholder inside empty code block */
+    pre code:empty::before,
+    pre code.hljs:empty::before {
+      content: '// Write code here...' !important;
+      color: ${textSecondary} !important;
+      opacity: 0.5 !important;
+      pointer-events: none !important;
+      float: left !important;
+      height: 0 !important;
+    }
+
+    /* Syntax Highlighting */
+    .hljs-comment, .hljs-quote { color: ${isDark ? '#71717a' : '#94a3b8'}; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: ${isDark ? '#c084fc' : '#7c3aed'}; font-weight: 600; }
+    .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable, .hljs-tag .hljs-attr { color: ${isDark ? '#fb923c' : '#ea580c'}; }
+    .hljs-string, .hljs-doctag { color: ${isDark ? '#86efac' : '#16a34a'}; }
+    .hljs-title, .hljs-section, .hljs-selector-id { color: ${isDark ? '#67e8f9' : '#0284c7'}; font-weight: 700; }
+    .hljs-type, .hljs-class .hljs-title { color: ${isDark ? '#fde047' : '#d97706'}; font-weight: 700; }
+    .hljs-built_in, .hljs-builtin-name { color: ${isDark ? '#38bdf8' : '#0284c7'}; }
+    .hljs-function { color: ${isDark ? '#67e8f9' : '#0284c7'}; }
+
+    /* YouTube Preview Card */
+    .youtube-preview-card {
+      position: relative;
+      border: 1px solid ${border};
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 16px 0;
+      background: ${isDark ? '#141416' : '#ffffff'};
+      user-select: none;
+    }
+
+    .youtube-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: ${isDark ? '#18181b' : '#f8fafc'};
+      border-bottom: 1px solid ${border};
+    }
+
+    .youtube-logo-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #ef4444;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .youtube-thumb-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000000;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .youtube-thumb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .youtube-play-overlay {
+      position: absolute;
+      width: 58px;
+      height: 40px;
+      background: rgba(239, 68, 68, 0.9);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s ease;
+    }
+    .youtube-play-overlay:hover {
+      transform: scale(1.1);
+    }
+
+    .youtube-play-triangle {
+      width: 0;
+      height: 0;
+      border-style: solid;
+      border-width: 8px 0 8px 14px;
+      border-color: transparent transparent transparent #ffffff;
+      margin-left: 3px;
+    }
+
+    .youtube-active-iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .youtube-card-info {
+      padding: 10px 14px;
+      background: ${isDark ? '#141416' : '#ffffff'};
+    }
+
+    .youtube-card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: ${text};
+    }
+
+    .youtube-card-url {
+      font-size: 11px;
+      color: #6366f1;
+      margin-top: 3px;
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .youtube-card-url:hover {
+      text-decoration: underline;
+    }
+
+    /* Notion Callout Box */
+    .notion-callout {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 44px 12px 14px;
+      border-radius: 8px;
+      margin: 14px 0;
+      font-size: 14px;
+      line-height: 1.55;
+      border: 1px solid transparent;
+    }
+    .notion-callout.info {
+      background: ${isDark ? '#1e1b4b' : '#eff6ff'};
+      border-color: ${isDark ? '#3730a3' : '#bfdbfe'};
+      color: ${isDark ? '#e0e7ff' : '#1e3a8a'};
+    }
+    .notion-callout-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: rgba(0,0,0,0.12);
+      font-size: 12px;
+      font-weight: 800;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .notion-callout-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .notion-callout-body p {
+      margin: 0 !important;
+      line-height: 1.5 !important;
+    }
+    .callout-close-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+    }
+
+    /* Notion Toggle Accordion */
+    .notion-toggle {
+      border: 1px solid ${border};
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin: 12px 0;
+      background: ${isDark ? '#18181b' : '#fafafa'};
+    }
+    .notion-toggle-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 14px;
+      color: ${text};
+      user-select: none;
+      outline: none;
+      list-style: none;
+    }
+    .notion-toggle-summary::-webkit-details-marker {
+      display: none;
+    }
+    .notion-toggle-title {
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+    .toggle-close-btn {
+      margin-left: auto;
+    }
+    .notion-toggle-content {
+      padding-top: 10px;
+      padding-left: 18px;
+      border-top: 1px solid ${border};
+      margin-top: 8px;
+    }
+
+    /* Notion Bookmark Card with Persistent Close Button */
+    .notion-bookmark-container {
+      position: relative;
+      margin: 14px 0;
+      user-select: none;
+    }
+    .notion-bookmark {
+      display: flex;
+      border: 1px solid ${border};
+      border-radius: 8px;
+      overflow: hidden;
+      text-decoration: none;
+      background: ${isDark ? '#141416' : '#ffffff'};
+      color: ${text};
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .notion-bookmark:hover {
+      border-color: #6366f1;
+    }
+    .notion-bookmark-content {
+      flex: 1;
+      padding: 12px 44px 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .notion-bookmark-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: ${text};
+    }
+    .notion-bookmark-desc {
+      font-size: 12px;
+      color: ${textSecondary};
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .notion-bookmark-url {
+      font-size: 11px;
+      color: #6366f1;
+      margin-top: 4px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .notion-bookmark-thumb {
+      width: 64px;
+      background: ${isDark ? '#1f1f23' : '#f1f5f9'};
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: ${textSecondary};
+      user-select: none;
+      letter-spacing: 0.5px;
+    }
+    .bookmark-close-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 25;
+    }
+
+    /* WikiLink and Hyperlink styling (Vicharhub style) */
+    .ProseMirror a {
+      color: #6366f1 !important;
+      text-decoration: underline !important;
+      font-weight: 600 !important;
+    }
+
+    .wikilink-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: ${isDark ? '#1e1b4b' : '#e0e7ff'};
+      color: ${isDark ? '#c7d2fe' : '#4338ca'} !important;
+      border: 1px solid ${isDark ? '#3730a3' : '#c7d2fe'};
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 13px;
+      text-decoration: none !important;
+      cursor: pointer;
+      user-select: none;
+    }
+    .wikilink-icon {
+      font-weight: 800;
+      opacity: 0.7;
+    }
+
+    .mention-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: ${isDark ? '#27272a' : '#f1f5f9'};
+      color: ${isDark ? '#f43f5e' : '#e11d48'} !important;
+      border: 1px solid ${isDark ? '#3f3f46' : '#e2e8f0'};
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none !important;
+      cursor: pointer;
+      user-select: none;
+    }
+    .mention-initials-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 8px;
+      background: ${isDark ? '#f43f5e' : '#e11d48'};
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 800;
+    }
+  `;
+}
