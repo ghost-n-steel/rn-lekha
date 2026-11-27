@@ -17,10 +17,10 @@ config.resolver.nodeModulesPaths = [
 // Block the root node_modules directory so duplicate react/react-native runtimes are never bundled
 const rootNodeModulesEscaped = path
   .resolve(workspaceRoot, 'node_modules')
-  .replace(/[/\\]/g, '[/\\\\]');
+  .replace(/[/\\\\]/g, '[/\\\\\\\\]');
 
 config.resolver.blockList = [
-  new RegExp(`^${rootNodeModulesEscaped}[/\\\\].*`),
+  new RegExp(`^${rootNodeModulesEscaped}[/\\\\\\\\].*`),
 ];
 
 // Force single instance of core libraries
@@ -29,6 +29,21 @@ config.resolver.extraNodeModules = {
   react: path.resolve(projectRoot, 'node_modules/react'),
   'react-native': path.resolve(projectRoot, 'node_modules/react-native'),
   'react-native-webview': path.resolve(projectRoot, 'node_modules/react-native-webview'),
+};
+
+// Web alias for 10tap editor web support
+const originalResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === 'web' && moduleName === 'react-native-webview') {
+    return {
+      filePath: require.resolve('@10play/react-native-web-webview'),
+      type: 'sourceFile',
+    };
+  }
+  if (originalResolveRequest) {
+    return originalResolveRequest(context, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
 };
 
 module.exports = config;

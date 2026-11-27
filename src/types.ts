@@ -22,6 +22,9 @@ export type FormatCommand =
   | 'ol'
   | 'blockquote'
   | 'code'
+  | 'callout'
+  | 'bookmark'
+  | 'video'
   | 'link'
   | 'image'
   | 'hr'
@@ -84,8 +87,14 @@ export interface LekhaEditorRef {
   insertTaskItem: (text?: string, checked?: boolean) => void;
   /** Insert structured code block container with copy header */
   insertCodeBlock: (lang?: string, code?: string) => void;
+  /** Insert callout alert box */
+  insertCallout: (text?: string) => void;
+  /** Insert web bookmark preview card */
+  insertBookmark: (url?: string, title?: string) => void;
+  /** Insert video embed player */
+  insertVideo: (url?: string) => void;
   /** Execute a slash command item programmatically */
-  insertSlashCommand: (command: FormatCommand | string) => void;
+  insertSlashCommand: (command: FormatCommand | string, extra?: string) => void;
   /** Get current HTML string */
   getHtml: () => Promise<string>;
   /** Get plain text */

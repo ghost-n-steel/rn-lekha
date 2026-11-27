@@ -66,6 +66,11 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
 
   const [colorModalVisible, setColorModalVisible] = useState(false);
   const [highlightModalVisible, setHighlightModalVisible] = useState(false);
+  const [bookmarkModalVisible, setBookmarkModalVisible] = useState(false);
+  const [bookmarkUrl, setBookmarkUrl] = useState('');
+  const [bookmarkTitle, setBookmarkTitle] = useState('');
+  const [videoModalVisible, setVideoModalVisible] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
   const [nativeKeyboardHeight, setNativeKeyboardHeight] = useState(0);
   const [webviewKeyboardHeight, setWebviewKeyboardHeight] = useState(0);
   const [isNativeKeyboardVisible, setIsNativeKeyboardVisible] = useState(false);
@@ -657,6 +662,102 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
         </TouchableOpacity>
       </Modal>
 
+      {/* Web Bookmark Dialog Modal */}
+      <Modal
+        visible={bookmarkModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBookmarkModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Insert Web Bookmark</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="https://example.com"
+              placeholderTextColor={colors.placeholder}
+              value={bookmarkUrl}
+              onChangeText={setBookmarkUrl}
+              autoCapitalize="none"
+              keyboardType="url"
+              autoFocus
+            />
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="Display Title (Optional)"
+              placeholderTextColor={colors.placeholder}
+              value={bookmarkTitle}
+              onChangeText={setBookmarkTitle}
+            />
+            <View style={styles.dialogActions}>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { borderColor: colors.border }]}
+                onPress={() => setBookmarkModalVisible(false)}
+              >
+                <Text style={{ color: colors.buttonText, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { backgroundColor: colors.activeButtonBg, borderColor: colors.activeButtonBorder }]}
+                onPress={() => {
+                  if (bookmarkUrl.trim()) {
+                    editorRef.current?.insertBookmark(bookmarkUrl.trim(), bookmarkTitle.trim() || undefined);
+                  }
+                  setBookmarkUrl('');
+                  setBookmarkTitle('');
+                  setBookmarkModalVisible(false);
+                }}
+              >
+                <Text style={{ color: colors.activeButtonText, fontWeight: '700' }}>Add Bookmark</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Video Embed Dialog Modal */}
+      <Modal
+        visible={videoModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setVideoModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.dialogCard, { backgroundColor: colors.toolbarBg, borderColor: colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>Embed YouTube Video</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.buttonBg, borderColor: colors.border, color: colors.text }]}
+              placeholder="https://www.youtube.com/watch?v=..."
+              placeholderTextColor={colors.placeholder}
+              value={videoUrl}
+              onChangeText={setVideoUrl}
+              autoCapitalize="none"
+              keyboardType="url"
+              autoFocus
+            />
+            <View style={styles.dialogActions}>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { borderColor: colors.border }]}
+                onPress={() => setVideoModalVisible(false)}
+              >
+                <Text style={{ color: colors.buttonText, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.dialogBtn, { backgroundColor: '#ef4444', borderColor: '#dc2626' }]}
+                onPress={() => {
+                  if (videoUrl.trim()) {
+                    editorRef.current?.insertVideo(videoUrl.trim());
+                  }
+                  setVideoUrl('');
+                  setVideoModalVisible(false);
+                }}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700' }}>Embed Video</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Highlight Color Dialog Modal */}
       <Modal
         visible={highlightModalVisible}
@@ -704,28 +805,18 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   );
 
   if (dockToKeyboard) {
-    const isKeyboardVisible = isNativeKeyboardVisible || isWebviewKeyboardVisible;
-    const keyboardHeight = Math.max(nativeKeyboardHeight, webviewKeyboardHeight);
-    const isDockedActive = isKeyboardVisible || isEditorFocused;
-    if (!isDockedActive) {
+    const isVisible = isNativeKeyboardVisible || isWebviewKeyboardVisible || isEditorFocused;
+    if (!isVisible) {
       return null;
     }
-
-    // Directly elevate toolbar above the software keyboard
-    const effectiveHeight = keyboardHeight > 0 ? keyboardHeight : (isKeyboardVisible ? 280 : 0);
-
     return (
-      <View
-        style={[
-          styles.keyboardDockedContainer,
-          {
-            bottom: effectiveHeight,
-            backgroundColor: colors.toolbarBg,
-          },
-        ]}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        style={styles.keyboardDockedContainer}
       >
         {toolbarContent}
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -737,8 +828,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    bottom: 0,
     zIndex: 9999,
-    elevation: 25,
   },
   toolbarContainer: {
     height: 48,

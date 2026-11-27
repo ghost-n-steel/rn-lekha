@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -16,52 +15,20 @@ import {
   FormatCommand,
   LekhaEditor,
   LekhaEditorRef,
-  LekhaLivePreview,
   LekhaToolbar,
   ThemeMode,
 } from 'rn-lekha';
+import { TenTapScreen } from './TenTapScreen';
 
-const SAMPLE_DOCUMENT = `
-<h1>Welcome to rn-lekha 🚀</h1>
-<p>A touch-first, desktop-grade rich text editor designed specifically for React Native & Expo.</p>
-<hr/>
-<h2>✨ Interactive Checklists</h2>
-<ul class="task-list">
-  <li class="task-item checked"><input type="checkbox" class="task-checkbox" checked contenteditable="false" /><span class="task-text">Tap anywhere on this checkbox to toggle</span></li>
-  <li class="task-item"><input type="checkbox" class="task-checkbox" contenteditable="false" /><span class="task-text">Type <code>- [ ] </code> or <code>[] </code> to start a checklist</span></li>
-  <li class="task-item"><input type="checkbox" class="task-checkbox" contenteditable="false" /><span class="task-text">Type <code>/</code> anywhere to open the Slash command menu</span></li>
-</ul>
-<hr/>
-<h2>⚡ Code Blocks with Instant Copy</h2>
-<div class="code-block-wrapper" data-lang="ts">
-  <div class="code-block-header">
-    <span class="code-lang">TS</span>
-    <button class="copy-btn" onclick="copyCode(this)" type="button">Copy</button>
-  </div>
-  <pre><code>import { LekhaEditor, LekhaToolbar } from 'rn-lekha';
-
-export default function MyEditor() {
-  return &lt;LekhaEditor theme="dark" /&gt;;
-}</code></pre>
-</div>
-<p>You can also format <code class="inline-code">inline code</code> simply by typing backticks around words!</p>
-<hr/>
-<h2>🎨 Text Alignment & Colors</h2>
-<p style="text-align: center;"><strong>This text is center-aligned!</strong></p>
-<p style="text-align: right;"><span style="color: #ef4444;">Right-aligned</span> with <span style="background-color: #fef08a;">custom highlights</span>!</p>
-<blockquote>"The details are not the details. They make the design." — Charles Eames</blockquote>
-`;
-
-type TabType = 'edit' | 'preview' | 'markdown';
+type TabType = 'edit' | 'tentap';
 
 export default function App() {
   const editorRef = useRef<LekhaEditorRef>(null);
-  const [activeTab, setActiveTab] = useState<TabType>('edit');
+  const [activeTab, setActiveTab] = useState<TabType>('tentap');
   const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
   const [activeCmds, setActiveCmds] = useState<FormatCommand[]>([]);
   const [theme, setTheme] = useState<ThemeMode>('light');
 
-  // HTML & Markdown states
   const [currentHtml, setCurrentHtml] = useState<string>('');
   const [currentMarkdown, setCurrentMarkdown] = useState<string>('');
   const [htmlModalVisible, setHtmlModalVisible] = useState<boolean>(false);
@@ -84,13 +51,6 @@ export default function App() {
   const borderColor = isDark ? '#27272a' : '#e2e8f0';
   const activeColor = isDark ? '#4338ca' : '#6366f1';
 
-  const handleApplyMarkdownToEditor = () => {
-    if (editorRef.current) {
-      editorRef.current.setMarkdown(currentMarkdown);
-      setActiveTab('edit');
-    }
-  };
-
   const handleClear = () => {
     editorRef.current?.clear();
     setCurrentHtml('');
@@ -106,7 +66,7 @@ export default function App() {
           <Text style={[styles.headerSubtitle, { color: subtextColor }]}>Touch-first Rich Text Editor</Text>
         </View>
 
-        {/* Theme Switcher: Single icon-only button */}
+        {/* Theme Switcher */}
         <TouchableOpacity
           style={[
             styles.themeBtn,
@@ -124,7 +84,7 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* Mode Switcher Tabs: Write | Live Preview | Markdown */}
+      {/* Mode Switcher Tabs: Only Lekha and 10Tap (Bug 9 fix) */}
       <View style={[styles.tabBar, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
         <TouchableOpacity
           style={[
@@ -139,64 +99,53 @@ export default function App() {
               { color: activeTab === 'edit' ? activeColor : subtextColor, fontWeight: activeTab === 'edit' ? '800' : '600' },
             ]}
           >
-            ✏️ Editor
+            ✏️ Lekha
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
             styles.tabItem,
-            activeTab === 'preview' && [styles.activeTabItem, { borderBottomColor: activeColor }],
+            activeTab === 'tentap' && [styles.activeTabItem, { borderBottomColor: activeColor }],
           ]}
-          onPress={() => setActiveTab('preview')}
+          onPress={() => setActiveTab('tentap')}
         >
           <Text
             style={[
               styles.tabText,
-              { color: activeTab === 'preview' ? activeColor : subtextColor, fontWeight: activeTab === 'preview' ? '800' : '600' },
+              { color: activeTab === 'tentap' ? activeColor : subtextColor, fontWeight: activeTab === 'tentap' ? '800' : '600' },
             ]}
           >
-            👁️ Live Preview
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.tabItem,
-            activeTab === 'markdown' && [styles.activeTabItem, { borderBottomColor: activeColor }],
-          ]}
-          onPress={() => setActiveTab('markdown')}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              { color: activeTab === 'markdown' ? activeColor : subtextColor, fontWeight: activeTab === 'markdown' ? '800' : '600' },
-            ]}
-          >
-            📝 Markdown
+            🔟 10Tap
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Quick Action Bar */}
-      <View style={[styles.controlBar, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
-        <TouchableOpacity
-          style={[styles.chipBtn, { borderColor }]}
-          onPress={() => setHtmlModalVisible(true)}
-        >
-          <Text style={[styles.chipText, { color: textColor }]}>View HTML</Text>
-        </TouchableOpacity>
+      {/* Quick Action Bar (Only on Lekha tab) */}
+      {activeTab === 'edit' && (
+        <View style={[styles.controlBar, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
+          <TouchableOpacity
+            style={[styles.chipBtn, { borderColor }]}
+            onPress={() => setHtmlModalVisible(true)}
+          >
+            <Text style={[styles.chipText, { color: textColor }]}>View HTML</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.chipBtn, { borderColor: '#fca5a5' }]}
-          onPress={handleClear}
-        >
-          <Text style={[styles.chipText, { color: '#dc2626' }]}>🗑️ Clear</Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={[styles.chipBtn, { borderColor: '#fca5a5' }]}
+            onPress={handleClear}
+          >
+            <Text style={[styles.chipText, { color: '#dc2626' }]}>🗑️ Clear</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
-      {/* TAB 1: Editor View (Kept mounted so typing is never lost when switching tabs) */}
+      {/* TAB 1: rn-lekha Editor View */}
       <View style={[styles.editorContainer, { display: activeTab === 'edit' ? 'flex' : 'none' }]}>
+        <LekhaToolbar
+          editorRef={editorRef}
+          theme={theme}
+        />
         <LekhaEditor
           ref={editorRef}
           theme={theme}
@@ -207,71 +156,20 @@ export default function App() {
           onStatsChange={(newStats) => setStats(newStats)}
           onActiveCommandsChange={(cmds) => setActiveCmds(cmds)}
         />
-
-        {/* Floating toolbar automatically docked right above mobile keyboard */}
-        <LekhaToolbar
-          editorRef={editorRef}
-          theme={theme}
-          dockToKeyboard={true}
-        />
       </View>
 
-      {/* TAB 2: Clean Live Preview View */}
-      {activeTab === 'preview' && (
-        <View style={styles.previewContainer}>
-          <View style={[styles.previewBanner, { backgroundColor: isDark ? '#1e1b4b' : '#eff6ff', borderColor: isDark ? '#312e81' : '#bfdbfe' }]}>
-            <Text style={[styles.previewBannerText, { color: isDark ? '#c7d2fe' : '#1d4ed8' }]}>
-              ✨ Live Preview rendered using &lt;LekhaLivePreview /&gt;
-            </Text>
-          </View>
-          <LekhaLivePreview
-            html={currentHtml}
-            theme={theme}
-          />
-        </View>
-      )}
+      {/* TAB 2: 10Tap Editor View (Persisted across tab switches) */}
+      <View style={{ flex: 1, display: activeTab === 'tentap' ? 'flex' : 'none' }}>
+        <TenTapScreen isDark={isDark} />
+      </View>
 
-      {/* TAB 3: Markdown View & Real-time Sync */}
-      {activeTab === 'markdown' && (
-        <View style={styles.markdownContainer}>
-          <View style={[styles.markdownActionBar, { backgroundColor: headerBg, borderBottomColor: borderColor }]}>
-            <Text style={[styles.markdownNotice, { color: subtextColor }]}>
-              Edit raw Markdown below and sync it live to the editor:
-            </Text>
-            <TouchableOpacity
-              style={[styles.applyBtn, { backgroundColor: '#10b981' }]}
-              onPress={handleApplyMarkdownToEditor}
-            >
-              <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12 }}>Sync to Editor</Text>
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView style={{ flex: 1, padding: 16 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-            <TextInput
-              style={{
-                fontFamily: 'monospace',
-                fontSize: 14,
-                color: textColor,
-                lineHeight: 22,
-                minHeight: 250,
-              }}
-              multiline
-              value={currentMarkdown}
-              onChangeText={setCurrentMarkdown}
-              placeholder="Write Markdown here..."
-              placeholderTextColor={subtextColor}
-            />
-          </ScrollView>
-        </View>
-      )}
-
-      {/* Live Metrics & Active Styles Footer */}
-      {!isKeyboardUp && (
+      {/* Live Metrics Footer (Lekha tab only) */}
+      {!isKeyboardUp && activeTab === 'edit' && (
         <View style={[styles.footer, { backgroundColor: headerBg, borderTopColor: borderColor }]}>
           <Text style={[styles.statsText, { color: subtextColor }]}>
             {stats.words} words • {stats.chars} characters
           </Text>
-          {activeCmds.length > 0 && activeTab === 'edit' && (
+          {activeCmds.length > 0 && (
             <View style={styles.activePills}>
               {activeCmds.map((cmd) => (
                 <View key={cmd} style={[styles.activePill, { backgroundColor: isDark ? '#312e81' : '#e0e7ff' }]}>
@@ -334,10 +232,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  themeRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
   themeBtn: {
     width: 38,
     height: 38,
@@ -387,39 +281,6 @@ const styles = StyleSheet.create({
   },
   editorContainer: {
     flex: 1,
-    position: 'relative',
-  },
-  previewContainer: {
-    flex: 1,
-  },
-  previewBanner: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-  },
-  previewBannerText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  markdownContainer: {
-    flex: 1,
-  },
-  markdownActionBar: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  markdownNotice: {
-    fontSize: 12,
-    flex: 1,
-  },
-  applyBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
   },
   footer: {
     paddingHorizontal: 16,
