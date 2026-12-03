@@ -1,5 +1,7 @@
 export type ThemeMode = 'light' | 'dark';
 
+export type ToolbarPosition = 'top' | 'bottom' | 'hidden';
+
 export interface EditorStats {
   words: number;
   chars: number;
@@ -44,8 +46,12 @@ export interface LekhaEditorProps {
   showStatsBar?: boolean;
   /** Focus the editor automatically on mount (default: false) */
   autofocus?: boolean;
+  /** Position of the formatting toolbar (default: 'bottom') */
+  toolbarPosition?: ToolbarPosition;
   /** Callback fired when editor document content changes */
   onChange?: () => void;
+  /** Callback fired with debounced HTML string when user edits content */
+  onHtmlChange?: (html: string) => void;
   /** Callback fired whenever word or character count updates */
   onStatsChange?: (stats: EditorStats) => void;
   /** Custom handler when a mention chip is pressed */
