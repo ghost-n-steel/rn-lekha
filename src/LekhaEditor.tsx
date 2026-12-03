@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Alert,
   Linking,
@@ -17,6 +17,7 @@ import {
   Toolbar,
   ToolbarContext,
   useEditorBridge,
+  useEditorContent,
   darkEditorTheme,
   defaultEditorTheme,
   type EditorBridge,
@@ -73,7 +74,9 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   wikiLinks = DEFAULT_WIKILINKS,
   showStatsBar = true,
   autofocus = false,
+  toolbarPosition = 'bottom',
   onChange,
+  onHtmlChange,
   onStatsChange,
   onMentionPress,
   onWikiLinkPress,
@@ -150,6 +153,19 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
   const [bookmarkUrl, setBookmarkUrl] = useState('');
   const [bookmarkTitle, setBookmarkTitle] = useState('');
 
+  // Track whether the user has edited so initial mount never fires onHtmlChange
+  const hasUserEditedRef = useRef(false);
+  const lastHtmlRef = useRef(initialContent);
+  const onChangeRef = useRef(onChange);
+  const onHtmlChangeRef = useRef(onHtmlChange);
+  onChangeRef.current = onChange;
+  onHtmlChangeRef.current = onHtmlChange;
+
+  const handleBridgeChange = useCallback(() => {
+    hasUserEditedRef.current = true;
+    onChangeRef.current?.();
+  }, []);
+
   // Initialize editor bridge with custom bundled TipTap runtime
   const editor: EditorBridge = useEditorBridge({
     customSource: editorHtml,
@@ -158,8 +174,20 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
     scrollBottomOffset: 24,
     theme: theme as any,
     initialContent,
-    onChange,
+    onChange: handleBridgeChange,
   } as any);
+
+  const html = useEditorContent(editor, {
+    type: 'html',
+    debounceInterval: 150,
+  });
+
+  useEffect(() => {
+    if (hasUserEditedRef.current && html !== undefined && html !== lastHtmlRef.current) {
+      lastHtmlRef.current = html;
+      onHtmlChangeRef.current?.(html);
+    }
+  }, [html]);
 
   // Inject dynamic theme styling whenever dark mode, platform, or placeholder changes
   const applyTheme = useCallback(() => {
@@ -549,6 +577,28 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
       )}
 
       <EditorKeyboardAvoidingView style={styles.keyboardAvoiding}>
+        {toolbarPosition === 'top' && (
+          <View
+            testID="lekha-toolbar"
+            style={[
+              styles.toolbarRow,
+              {
+                backgroundColor: cardBg,
+                borderTopWidth: 0,
+                borderBottomWidth: 1,
+                borderBottomColor: borderColor,
+              },
+            ]}
+          >
+            <Toolbar
+              editor={editor}
+              hidden={false}
+              items={lekhaToolbarItems}
+              headingItems={lekhaHeadingItems}
+            />
+          </View>
+        )}
+
         <View style={styles.editorContainer}>
           <RichText
             editor={editor}
@@ -558,14 +608,19 @@ export const LekhaEditor: React.FC<LekhaEditorProps> = ({
           />
         </View>
 
-        <View style={[styles.toolbarRow, { backgroundColor: cardBg, borderTopColor: borderColor }]}>
-          <Toolbar
-            editor={editor}
-            hidden={false}
-            items={lekhaToolbarItems}
-            headingItems={lekhaHeadingItems}
-          />
-        </View>
+        {toolbarPosition === 'bottom' && (
+          <View
+            testID="lekha-toolbar"
+            style={[styles.toolbarRow, { backgroundColor: cardBg, borderTopColor: borderColor }]}
+          >
+            <Toolbar
+              editor={editor}
+              hidden={false}
+              items={lekhaToolbarItems}
+              headingItems={lekhaHeadingItems}
+            />
+          </View>
+        )}
       </EditorKeyboardAvoidingView>
 
 
@@ -668,6 +723,7 @@ const styles = StyleSheet.create({
   },
   editorContainer: {
     flex: 1,
+    minHeight: 0,
   },
   richText: {
     flex: 1,

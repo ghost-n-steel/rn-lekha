@@ -12,4 +12,5 @@ export type {
   WikiLinkItem,
   SlashItem,
   ThemeMode,
+  ToolbarPosition,
 } from './types';
