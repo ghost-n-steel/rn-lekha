@@ -16,83 +16,91 @@
   </a>
   <img src="https://img.shields.io/badge/Platforms-iOS%20%7C%20Android%20%7C%20Web-10b981?style=flat-square&logo=react&logoColor=white" alt="Platforms: iOS | Android | Web" />
   <img src="https://img.shields.io/badge/Expo-Compatible-1C1E24?style=flat-square&logo=expo&logoColor=white" alt="Expo Compatible" />
-  <a href="https://github.com/10play/10tap-editor">
-    <img src="https://img.shields.io/badge/Powered%20by-10Tap%20%2B%20TipTap-4f46e5?style=flat-square" alt="Powered by 10Tap and TipTap" />
-  </a>
   <a href="https://opensource.org/licenses/MIT">
     <img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square" alt="License: MIT" />
   </a>
 </p>
 
 <p align="center">
-  <a href="#interactive-demo">Interactive Demo</a> •
+  <a href="#preview">Preview</a> •
   <a href="#features">Features</a> •
   <a href="#installation">Installation</a> •
   <a href="#quick-start">Quick Start</a> •
-  <a href="#triggers--shortcuts">Triggers</a> •
-  <a href="#api-reference">API Reference</a> •
-  <a href="#example-app--development">Example App</a>
+  <a href="#documentation">Documentation</a> •
+  <a href="#export-import--smart-paste">Export &amp; Import</a> •
+  <a href="#platform-notes">Platform Notes</a>
 </p>
 
 ---
 
-## Interactive Demo
-
-> **Inline `/`, `@`, and `#` / `[[` Notion-style dropdowns** anchor directly beneath your caret with an inline `Type to search` ghost hint, blue `#3b82f6` active selection border, side description tooltip, keyboard navigation, and a clickable `Close menu / esc` footer.
+## Preview
 
 <p align="center">
-  <img src="docs/triggers-demo.svg" alt="Animated walkthrough of / Slash Commands, @ Mentions, and # Link Note / Page dropdowns" width="100%" />
-</p>
-
-### Live Editor Previews (Adaptive Light & Dark Themes)
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/preview-slash-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/preview-slash-light.png" />
-    <img src="docs/preview-slash-light.png" alt="rn-lekha Notion-style inline slash command menu preview" width="88%" />
-  </picture>
+  <img src="docs/triggers-demo.svg" alt="rn-lekha animated workflow covering slash commands, mentions, wiki-links, export dropdown, and smart paste" width="100%" />
 </p>
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <strong><code>@</code> Mention Member (Dark Mode)</strong><br /><br />
-      <img src="docs/preview-mention-dark.png" alt="Inline Mention Member dropdown in Dark mode" width="100%" />
+      <strong>Light Mode &amp; Keyboard Export Dropdown</strong><br /><br />
+      <img src="docs/preview-light.png" alt="rn-lekha Light Mode with compact top bar, formatting toolbar, code block, bottom-right stats badge, and Export Format dropdown" width="100%" />
     </td>
     <td align="center" width="50%">
-      <strong><code>#</code> / <code>[[</code> Link Note / Page (Light Mode)</strong><br /><br />
-      <img src="docs/preview-wikilink-light.png" alt="Inline Link Note / Page dropdown in Light mode" width="100%" />
+      <strong>Dark Mode &amp; Adaptive Rich Blocks</strong><br /><br />
+      <img src="docs/preview-dark.png" alt="rn-lekha Dark Mode with callout, checklist, mention chips, wiki-link chips, syntax-highlighted TypeScript, and bottom-right stats badge" width="100%" />
     </td>
   </tr>
 </table>
+
+<details>
+<summary><strong>Inline Popups Preview (<code>/</code> Slash, <code>@</code> Mention, <code>#</code> / <code>[[</code> WikiLink)</strong></summary>
+
+<br />
+
+<table>
+  <tr>
+    <td align="center" width="33.3%">
+      <strong><code>/</code> Slash Menu</strong><br /><br />
+      <img src="docs/preview-slash-light.png" alt="Slash command popup" width="100%" />
+    </td>
+    <td align="center" width="33.3%">
+      <strong><code>@</code> Mention Picker</strong><br /><br />
+      <img src="docs/preview-mention-dark.png" alt="Mention dropdown" width="100%" />
+    </td>
+    <td align="center" width="33.3%">
+      <strong><code>#</code> / <code>[[</code> Page Linker</strong><br /><br />
+      <img src="docs/preview-wikilink-light.png" alt="WikiLink dropdown" width="100%" />
+    </td>
+  </tr>
+</table>
+
+</details>
 
 ---
 
 ## Features
 
-| Capability | Highlights |
-| :--- | :--- |
-| **Notion-Style Inline Menus** | Anchored floating dropdowns for **`/`** (block commands), **`@`** (member mentions), and **`#` / `[[`** (internal note/page links) with live filtering, `↑`/`↓`/`Enter`/`Esc` keyboard control, and `Close menu` footer. |
-| **Unified Single-Row Toolbar** | Consistent toolbar shared across iOS, Android, and Web: Undo, Redo, Bold, Italic, Underline, Inline Code, Checklist, Link, expandable `Aa` Heading bar (`H1`–`H3`), Strikethrough, Bullet/Ordered Lists, Quote, Indent/Outdent, plus quick inserts for Code Block, Callout, Toggle, Bookmark, YouTube, `@`, and `#`. |
-| **Rich Custom TipTap Blocks** | Syntax-highlighted **Code Blocks** (12 languages via `lowlight`, selector dropdown, Copy button, `Shift+Enter` newline, `✕` remove), **Callouts**, collapsible **Toggle Accordions**, **Web Bookmarks**, and **YouTube Video Cards**. |
-| **Theme-Adaptive UI** | Crisp Zinc & Indigo Dark/Light palette toggled via a single `isDark` prop, dynamically updating both editor CSS (`getLekhaThemeCss`) and inline trigger menus. |
-| **Live Document Metrics** | Real-time word and character counter bar above the editor plus the `onStatsChange` callback. |
-| **Customizable Data & Actions** | Pass custom `mentions`, `wikiLinks`, `placeholder`, `onMentionPress`, and `onWikiLinkPress` handlers cleanly from React Native or Web. |
+- **Compact Single-Line Chrome & Maximized Canvas**: Clean top action bar (`headerLeft` + `Copy`, `Import`, `Export ▾`), slim top formatting toolbar by default (`toolbarPosition?: 'top' | 'bottom' | 'hidden'`), and a non-blocking **bottom-right floating word & character counter** that stays pinned while scrolling.
+- **Notion-Style Inline Triggers**: Type **`/`** for block commands, **`@`** for member mentions, **`#`** or **`[[`** for internal page links, and **`# `** (with space) to turn a line into `Heading 1`.
+- **Keyboard-Navigable Export Dropdown**: Anchored directly beneath `Export ▾` with **`PDF`**, **`TipTap JSON`**, **`Markdown`**, **`HTML`**, and **`Plain Text`** — supports `↑`/`↓`/`Home`/`End`/`Enter`/`Esc` keyboard navigation & scrolling on Web and crisp native touch/Share sheets on iOS & Android.
+- **1-Click Multi-Format Import**: Opens computer storage directly on Web (`<input type="file">`) or native pickers (`onImportRequest` / built-in quick paste fallback) on Mobile for **`.docx`** (via `mammoth`), **Markdown** (`.md`), **TipTap JSON** (`.json`), **HTML** (`.html`), and **Plain Text** (`.txt`) with automatic format detection.
+- **Smart Clipboard Paste**: Automatically detects pasted **Markdown** (headings, task checklists, callouts, toggles, tables, wiki-links), **unfenced source code** across **12 languages** with `lowlight` syntax highlighting, **TipTap JSON**, and **rich HTML**.
+- **Directional Hover Tooltips (Web) & Native Touch Ergonomics (Mobile)**: Web toolbar & header controls display viewport-aware tooltips (`below` or `above`), while mobile omits unnecessary desktop hover/shortcut UI clutter.
+- **Rich Custom TipTap Blocks**: Syntax-highlighted **Code Blocks** (`lowlight`), **Callouts**, collapsible **Toggle Accordions**, **Web Bookmarks**, and **YouTube Video Cards** synced dynamically via [`getLekhaThemeCss`](src/lekhaTheme.ts).
 
 ---
 
 ## Installation
 
-### Peer Requirements
+### Peer Dependencies
 
-| Dependency | Supported Version | Notes |
+| Package | Version | Purpose |
 | :--- | :--- | :--- |
-| `react` | `>= 18.0.0` | Compatible with React 18 & 19 |
-| `react-native` | `>= 0.70.0` | Supports New & Old Architecture |
-| `@10play/tentap-editor` | `^1.1.0` | Core bridge & keyboard avoiding toolbar |
-| `react-native-webview` | `>= 11.0.0` | Native iOS & Android WebView runtime |
-| `@10play/react-native-web-webview` | `^0.0.3` | Required only if targeting React Native Web |
+| `react` | `>= 18.0.0` | React runtime (18 & 19 supported) |
+| `react-native` | `>= 0.70.0` | Native & Web core components |
+| `@10play/tentap-editor` | `^1.1.0` | TipTap WebView bridge |
+| `react-native-webview` | `>= 11.0.0` | Native iOS & Android WebView container |
+| `@10play/react-native-web-webview` | `^0.0.3` | Required only when targeting Expo / React Native Web |
 
 ### Expo (Recommended)
 
@@ -100,8 +108,15 @@
 npm install rn-lekha
 npx expo install @10play/tentap-editor react-native-webview
 
-# Optional: add React Native Web support
+# Add only if targeting Web:
 npm install @10play/react-native-web-webview
+```
+
+### Direct GitHub Install (Prebuilt `lib/` Shipped)
+
+```bash
+# Works seamlessly with bun, npm, pnpm, or yarn (prebuilt JS, .d.ts & icons tracked in lib/)
+bun install github:ghost-n-steel/rn-lekha
 ```
 
 ### Bare React Native
@@ -127,7 +142,9 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <LekhaEditor
         isDark={isDark}
+        documentTitle="Engineering Spec"
         placeholder="Type '/' for commands, '@' to mention, or '#' to link pages..."
+        onHtmlChange={(html) => console.log('Debounced HTML updated:', html.length)}
         onStatsChange={(stats) => console.log(stats.words, stats.chars)}
       />
     </SafeAreaView>
@@ -139,82 +156,67 @@ const styles = StyleSheet.create({
 });
 ```
 
-<details>
-<summary><strong>Full-Featured Example (Dark Mode Toggle, Custom Mentions, WikiLinks & Callbacks)</strong></summary>
-
-```tsx
-import React, { useState } from 'react';
-import { Alert, Button, SafeAreaView, StyleSheet, View } from 'react-native';
-import {
-  LekhaEditor,
-  type EditorStats,
-  type MentionItem,
-  type WikiLinkItem,
-} from 'rn-lekha';
-
-const TEAM_MENTIONS: MentionItem[] = [
-  { id: 'u1', name: 'Aarav Sharma', role: 'Engineering', initials: 'AS' },
-  { id: 'u2', name: 'Maya Patel', role: 'Design Lead', initials: 'MP' },
-];
-
-const WORKSPACE_PAGES: WikiLinkItem[] = [
-  { id: 'p1', title: 'Q4 Product Spec', category: 'Product', pageId: 'q4-spec' },
-  { id: 'p2', title: 'API Architecture', category: 'Engineering', pageId: 'api-arch' },
-];
-
-export default function NotesScreen() {
-  const [isDark, setIsDark] = useState(true);
-  const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
-
-  return (
-    <SafeAreaView style={[styles.root, { backgroundColor: isDark ? '#09090b' : '#ffffff' }]}>
-      <View style={styles.header}>
-        <Button
-          title={isDark ? 'Switch to Light' : 'Switch to Dark'}
-          onPress={() => setIsDark((prev) => !prev)}
-        />
-      </View>
-
-      <LekhaEditor
-        isDark={isDark}
-        initialContent="<h1>Project Notes</h1><p>Try typing /, @, or # below.</p>"
-        mentions={TEAM_MENTIONS}
-        wikiLinks={WORKSPACE_PAGES}
-        showStatsBar
-        autofocus
-        onStatsChange={setStats}
-        onMentionPress={(m) => Alert.alert('Mentioned', `@${m.label || m.id}`)}
-        onWikiLinkPress={(link) => Alert.alert('Navigate to Page', link.pageId || link.title)}
-      />
-    </SafeAreaView>
-  );
-}
-
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  header: { padding: 8, alignItems: 'flex-end' },
-});
-```
-
-</details>
-
 ---
 
-## Triggers & Shortcuts
+## Documentation
 
-| Trigger | Action | Behavior |
+### `<LekhaEditor />` Props
+
+| Prop | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `isDark` | `boolean` | `false` | Toggles Dark (`#09090b`) and Light (`#ffffff`) editor, toolbar, dropdown, and block styles. |
+| `initialContent` | `string` | `'<p></p>'` | Initial HTML content loaded on mount (does not trigger `onHtmlChange`). |
+| `placeholder` | `string` | Platform default | Custom empty editor placeholder (`Type "/" for commands...` on Web, `Start writing...` on Mobile). |
+| `headerLeft` | `ReactNode` | — | Optional left-side brand badge or custom controls rendered on the same single line as `Copy`, `Import`, and `Export ▾`. |
+| `toolbarPosition` | `'top' \| 'bottom' \| 'hidden'` | `'top'` | Places the formatting toolbar above the editor, below it, or hides it completely. |
+| `showStatsBar` | `boolean` | `true` | Displays the floating word & character counter badge anchored at the bottom-right corner. |
+| `showExportImport` | `boolean` | `true` | Shows built-in **Copy**, **Import**, and **Export ▾** buttons in the compact top bar. |
+| `documentTitle` | `string` | `'lekha-document'` | Base filename for `.pdf` / `.json` / `.md` / `.html` / `.txt` exports and PDF/HTML document title. |
+| `exportFormats` | `LekhaDocumentFormat[]` | `['pdf', 'json', 'markdown', 'html', 'text']` | Configures which formats appear inside the Export dropdown. |
+| `mentions` | `MentionItem[]` | `DEFAULT_MENTIONS` | Suggestions rendered in the `@` inline popup and `@` toolbar picker. |
+| `wikiLinks` | `WikiLinkItem[]` | `DEFAULT_WIKILINKS` | Suggestions rendered in `#` / `[[` inline links and `#` toolbar picker. |
+| `autofocus` | `boolean` | `false` | Automatically focuses the editor when mounted. |
+| `onChange` | `() => void` | — | Fired on every editor transaction after user interaction. |
+| `onHtmlChange` | `(html: string) => void` | — | Debounced (`150ms`) HTML update callback, suppressed on initial mount. |
+| `onStatsChange` | `(stats: EditorStats) => void` | — | Fired with `{ words, chars }` whenever document counts update. |
+| `onExport` | `(payload: LekhaExportPayload) => void \| Promise<void>` | Download / Share | Intercepts exports from the Export dropdown to upload or write custom storage instead of downloading/sharing. |
+| `onImport` | `(result: LekhaImportedResult) => void` | — | Fired after a file or payload is imported via UI or `ref.importDocument`. |
+| `onImportRequest` | `() => Promise<LekhaImportRequestResult \| null \| void>` | Web picker / Mobile paste sheet | Custom picker hook triggered when pressing **Import** (ideal for `expo-document-picker` on iOS/Android). |
+| `onMentionPress` | `(mention: { id: string; label?: string }) => void` | `Alert` | Custom press handler when tapping a rendered `@mention` chip. |
+| `onWikiLinkPress` | `(link: { title: string; pageId?: string }) => void` | `Alert` | Custom press handler when tapping a rendered `#wiki` chip. |
+
+### `LekhaEditorRef` Imperative API
+
+Attach `ref={editorRef}` to `<LekhaEditor ref={editorRef} />`:
+
+| Method | Signature | Description |
 | :--- | :--- | :--- |
-| **`/`** | Block Slash Menu | Opens grouped inline menu (`Basic blocks`, `Blocks`, `Media`) with `Type to search` hint and side tooltip. |
-| **`@`** | Mention Member | Opens inline member picker (`Mention member`); filters by name or role; inserts interactive `@Name` chip. |
-| **`#`** or **`[[`** | Link Note / Page | Opens inline page picker (`Link note / page`); filters by title or category; inserts `# Title` chip. |
-| **`# `** *(with space)* | Markdown H1 | Dismisses inline page picker immediately and converts `# ` into a `Heading 1`. |
-| **`ArrowUp` / `ArrowDown`** | Navigate Menu | Moves active `#3b82f6` highlight row and updates description tooltip. |
-| **`Enter`** | Select Item | Removes trigger text atomically and inserts the selected block, mention, or wiki-link chip. |
-| **`Escape`** / **Outside Click** | Dismiss Menu | Closes menu cleanly (leaving typed text intact) or click `Close menu / esc`. |
-| **`Shift + Enter`** | Code Newline | Inserts a clean line break inside Syntax-Highlighted Code Blocks. |
+| `getHTML` | `() => Promise<string>` | Reads current editor HTML. |
+| `getJSON` | `() => Promise<Record<string, any>>` | Reads ProseMirror / TipTap JSON AST. |
+| `getText` | `() => Promise<string>` | Reads clean plain text. |
+| `getMarkdown` | `() => Promise<string>` | Serializes current document to GFM Markdown. |
+| `exportDocument` | `(format?: LekhaDocumentFormat, options?: { title?: string; standaloneHtml?: boolean }) => Promise<LekhaExportPayload>` | Generates export payload (including `binaryContent` / `base64` for PDF). |
+| `importDocument` | `(input: string \| ArrayBuffer \| Uint8Array \| Record<string, any>, options?: LekhaImportOptions) => Promise<LekhaImportedResult>` | Parses and replaces/inserts `.docx`, Markdown, HTML, TipTap JSON, or Plain Text. |
+| `setContent` | `(content: string \| Record<string, any>, options?: { emitChange?: boolean }) => void` | Replaces full document content programmatically. |
+| `insertContent` | `(content: string \| Record<string, any>) => void` | Inserts content at the current selection. |
+| `clear` | `(options?: { emitChange?: boolean }) => void` | Clears the document to `<p></p>`. |
+| `openExportModal` | `(defaultFormat?: LekhaDocumentFormat) => void` | Opens the anchored Export dropdown (highlighting `defaultFormat` if supplied). |
+| `openImportModal` | `() => void` | Triggers the built-in Import flow. |
+| `focus` / `blur` | `(pos?: 'start' \| 'end' \| 'all' \| number \| boolean \| null) => void` | Controls editor focus. |
+
+### Triggers & Keyboard Shortcuts
+
+| Trigger / Key | Action | Behavior |
+| :--- | :--- | :--- |
+| **`/`** | Block Slash Menu | Opens grouped block menu (`Basic blocks`, `Blocks`, `Media`) with `Type to search` ghost hint & side tooltip. |
+| **`@`** | Mention Member | Filters members by name or role and inserts an interactive `@Name` chip. |
+| **`#`** / **`[[`** | Link Note / Page | Filters workspace pages by title or category and inserts a `# Title` chip. |
+| **`# `** *(with space)* | Heading 1 Shortcut | Converts `# ` immediately into an `<h1>` heading. |
+| **`↑` / `↓` / `Enter` / `Esc`** | Menu & Dropdown Control | Navigates both inline slash/mention popups and the header **Export Format** dropdown cleanly via keyboard. |
+| **`Shift + Enter`** | Code Block Newline | Inserts a clean line break inside Syntax-Highlighted Code Blocks. |
 
 <details>
-<summary><strong>Supported Languages in Code Block (12 Languages via Lowlight)</strong></summary>
+<summary><strong>Supported Code Block Languages (12 Languages via Lowlight)</strong></summary>
 
 `TypeScript` · `JavaScript` · `Python` · `HTML` · `CSS` · `JSON` · `SQL` · `Bash` · `Rust` · `Go` · `C++` · `Markdown`
 
@@ -222,112 +224,89 @@ const styles = StyleSheet.create({
 
 ---
 
-## API Reference
+## Export, Import & Smart Paste
 
-### `<LekhaEditor />` Props
+`rn-lekha` runs pure-JS serializers powered by **`markdown-it`**, **`turndown`**, **`turndown-plugin-gfm`**, **`node-html-parser`**, **`html-to-text`**, **`front-matter`**, **`mammoth`** (`.docx` import), and **`pdf-lib`** (multi-page `.pdf` generation) — verified across Node, Android Hermes, iOS, and Expo Web.
 
-| Prop | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `isDark` | `boolean` | `false` | Toggles Dark (`#09090b`) and Light (`#ffffff`) editor, toolbar, modal, and dropdown themes. |
-| `initialContent` | `string` | `'<p></p>'` | Initial HTML content loaded into the TipTap document. |
-| `placeholder` | `string` | Platform default | Custom empty editor placeholder (`"Type \"/\" for commands..."` on Web, `"Start writing..."` on Mobile). |
-| `mentions` | `MentionItem[]` | `DEFAULT_MENTIONS` | Suggestions rendered in the `@` inline dropdown and `@` toolbar picker. |
-| `wikiLinks` | `WikiLinkItem[]` | `DEFAULT_WIKILINKS` | Suggestions rendered in the `#` / `[[` inline dropdown and `#` toolbar picker. |
-| `showStatsBar` | `boolean` | `true` | Displays the live word & character count bar above the editor. |
-| `autofocus` | `boolean` | `false` | Focuses the editor automatically when mounted. |
-| `onChange` | `() => void` | — | Callback fired whenever document content changes. |
-| `onStatsChange` | `(stats: EditorStats) => void` | — | Callback fired with updated `{ words, chars }` metrics. |
-| `onMentionPress` | `(mention: { id: string; label?: string }) => void` | `Alert` | Custom press handler when a user taps a rendered `@mention` chip. |
-| `onWikiLinkPress` | `(link: { title: string; pageId?: string }) => void` | `Alert` | Custom press handler when a user taps a rendered `#page` wiki-link chip. |
-
-### TypeScript Types & Utility Exports
-
-<details>
-<summary><strong>Exported Types, Constants & Helpers (<code>rn-lekha</code>)</strong></summary>
-
-```ts
+```tsx
+import React, { useRef } from 'react';
 import {
   LekhaEditor,
-  getLekhaThemeCss,
-  DEFAULT_MENTIONS,
-  DEFAULT_WIKILINKS,
-  CODE_LANGUAGES,
-  type LekhaEditorProps,
-  type EditorStats,
-  type MentionItem,
-  type WikiLinkItem,
-  type SlashItem,
-  type ThemeMode,
+  markdownToHtml,
+  htmlToMarkdown,
+  parseImportedDocumentAsync,
+  buildExportPayloadAsync,
+  type LekhaEditorRef,
 } from 'rn-lekha';
 
-export interface EditorStats {
-  words: number;
-  chars: number;
+// Programmatic multi-format import & export
+export async function roundtripExample(editorRef: React.RefObject<LekhaEditorRef | null>) {
+  await editorRef.current?.importDocument('# Roadmap\n\n- [x] Ship **PDF & DOCX**', {
+    format: 'auto', // auto | docx | markdown | html | json | text
+    mode: 'replace', // replace | insert
+  });
+
+  const pdfPayload = await editorRef.current?.exportDocument('pdf', { title: 'Roadmap' });
+  // pdfPayload => { format, filename, mimeType, content (data URI), binaryContent (Uint8Array), base64, stats }
 }
 
-export interface MentionItem {
-  id: string;
-  name: string;
-  role: string;
-  initials: string;
-}
-
-export interface WikiLinkItem {
-  id: string;
-  title: string;
-  category: string;
-  pageId: string;
-}
+// Standalone conversion helpers also run outside React (Node, workers, storage sync):
+const html = markdownToHtml('> [!INFO]\n> Written by @Alex Rivera in [[Design System & Tokens]]');
+const md = htmlToMarkdown(html);
 ```
 
-</details>
+### Hook Native File Picking on iOS & Android (`expo-document-picker`)
+
+```tsx
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+
+<LekhaEditor
+  onImportRequest={async () => {
+    const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+    if (res.canceled || !res.assets?.[0]) return null;
+    const asset = res.assets[0];
+    const isDocx = asset.name?.toLowerCase().endsWith('.docx');
+    const content = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: isDocx ? FileSystem.EncodingType.Base64 : FileSystem.EncodingType.UTF8,
+    });
+    return { filename: asset.name, content };
+  }}
+/>
+```
 
 ---
 
-## Architecture
+## Platform Notes
+
+- **Web**: Supports direct `<input type="file">` storage upload, `ClipboardItem` rich HTML + Markdown copying, directional toolbar/header hover tooltips, and full keyboard navigation (`ArrowUp`, `ArrowDown`, `Home`, `End`, `Enter`, `Escape`) inside both inline trigger menus and the Export dropdown.
+- **iOS & Android (Hermes)**: Uses `pdf-lib/cjs/index.js` and dual `{ arrayBuffer, buffer }` `mammoth` handling for full Hermes compatibility; suppresses desktop-only hover tooltips and keyboard shortcut footers to keep mobile touch bars fast and uncluttered; falls back to an inline Paste/Quick Import sheet when `onImportRequest` is omitted.
+- **Custom Header Consolidation**: Pass compact brand UI or theme switches into `headerLeft` so your app header shares the exact same `38px` row as `Copy`, `Import`, and `Export ▾`, maximizing editor viewport height on phones and tablets.
+
+---
+
+## Architecture & Development
 
 ```mermaid
 flowchart LR
-  App["React Native / Expo App"] -->|"Props (isDark, mentions, wikiLinks)"| Lekha["LekhaEditor.tsx"]
-  Lekha -->|"CSS & Suggestions (injectCSS / injectJS)"| Bridge["@10play/tentap-editor Bridge"]
-  Bridge <-->|"postMessage Events"| Runtime["AdvancedEditor.tsx (TipTap WebView)"]
-  Runtime -->|"Inline Popups"| Triggers["/ Blocks · @ Mention · # Page"]
-  Runtime -->|"Custom NodeViews"| Blocks["CodeBlock · Callout · Toggle · Bookmark · YouTube"]
+  App["React Native / Expo App"] -->|"headerLeft, isDark, toolbarPosition, onHtmlChange"| Lekha["LekhaEditor.tsx"]
+  Lekha <-->|"DOCX / PDF / MD / HTML / JSON / Text"| Serializers["serializers.ts"]
+  Lekha -->|"CSS, Suggestions & Commands"| Bridge["@10play/tentap-editor Bridge"]
+  Bridge <-->|"postMessage + Smart Paste"| Runtime["AdvancedEditor.tsx (TipTap WebView)"]
 ```
-
-```text
-rn-lekha/
-├── src/
-│   ├── LekhaEditor.tsx      # Public RN editor component, toolbar, embeds & host bridge
-│   ├── lekhaTheme.ts        # Theme-adaptive CSS engine + default mention/wiki data
-│   ├── editorHtml.js        # Pre-bundled single-file TipTap web runtime
-│   ├── types.ts             # Public TypeScript interfaces
-│   └── index.ts             # Package entry exports
-├── example/
-│   ├── App.tsx              # Branded Expo demo app with Light/Dark switcher
-│   └── editor-web/
-│       └── AdvancedEditor.tsx # TipTap extensions, NodeViews & inline trigger UI
-└── docs/                    # Animated SVGs & verified browser screenshots
-```
-
----
-
-## Example App & Development
-
-Run the included Expo demo app or rebuild the TipTap editor bundle after customizing `example/editor-web/AdvancedEditor.tsx`:
 
 ```bash
 # 1. Install root & example dependencies
 npm install
 npm --prefix example install
 
-# 2. Rebuild TipTap web bundle -> updates src/editorHtml.js
+# 2. Rebuild TipTap WebView bundle (updates src/editorHtml.js)
 npm --prefix example run editor:build
 
-# 3. Compile TypeScript library -> outputs lib/
+# 3. Compile TypeScript library -> outputs lib/ (tracked in git)
 npm run build
 
-# 4. Launch the Expo demo app (Web / iOS / Android)
+# 4. Run the included Expo example app
 npm --prefix example run web
 ```
 

@@ -5,6 +5,7 @@ import { CharacterCount } from '@tiptap/extension-character-count';
 import Mention from '@tiptap/extension-mention';
 import { all, createLowlight } from 'lowlight';
 import { Node, mergeAttributes } from '@tiptap/core';
+import { detectSmartClipboardContent } from './smartPaste';
 
 // 1. Initialize lowlight with all syntax languages
 const lowlight = createLowlight(all);
@@ -874,6 +875,9 @@ export const AdvancedEditor: React.FC = () => {
   const manualMenuLockRef = useRef<{ mode: 'mention' | 'wikilink'; startPos: number } | null>(null);
   const menuCardRef = useRef<HTMLDivElement | null>(null);
   const execMenuActionRef = useRef<(item: InlineMenuItem) => void>(() => {});
+  const editorRef = useRef<any>(null);
+  const mentionOptionsRef = useRef<MentionOption[]>(DEFAULT_MENTIONS);
+  const wikiLinkOptionsRef = useRef<WikiLinkOption[]>(DEFAULT_WIKILINKS);
 
   const q = menuState.query.trim().toLowerCase();
 
@@ -923,6 +927,8 @@ export const AdvancedEditor: React.FC = () => {
         });
 
   menuStateRef.current = menuState;
+  mentionOptionsRef.current = mentionOptions;
+  wikiLinkOptionsRef.current = wikiLinkOptions;
   filteredItemsRef.current = filteredItems;
   selectedIndexRef.current = Math.min(
     selectedIndex,
@@ -971,6 +977,52 @@ export const AdvancedEditor: React.FC = () => {
         attributes: {
           spellcheck: 'false',
         },
+        handlePaste: (_view: any, event: ClipboardEvent) => {
+          const activeEditor = editorRef.current;
+          if (!activeEditor || !event?.clipboardData) return false;
+          if (activeEditor.isActive('codeBlock')) return false;
+
+          const plain = event.clipboardData.getData('text/plain') || '';
+          const html = event.clipboardData.getData('text/html') || '';
+          const vscodeEditorData = event.clipboardData.getData('vscode-editor-data') || '';
+
+          const smartResult = detectSmartClipboardContent({
+            plain,
+            html,
+            vscodeEditorData,
+            lowlight,
+            mentions: mentionOptionsRef.current,
+            wikiLinks: wikiLinkOptionsRef.current,
+          });
+
+          if (!smartResult) return false;
+          event.preventDefault();
+
+          if (smartResult.kind === 'html') {
+            activeEditor.chain().focus().insertContent(smartResult.html).run();
+            return true;
+          }
+          if (smartResult.kind === 'json') {
+            activeEditor.chain().focus().insertContent(smartResult.json).run();
+            return true;
+          }
+          if (smartResult.kind === 'code') {
+            activeEditor
+              .chain()
+              .focus()
+              .insertContent([
+                {
+                  type: 'codeBlock',
+                  attrs: { language: smartResult.language },
+                  content: [{ type: 'text', text: smartResult.code }],
+                },
+                { type: 'paragraph' },
+              ])
+              .run();
+            return true;
+          }
+          return false;
+        },
         handleKeyDown: (_view: any, event: KeyboardEvent) => {
           if (!menuStateRef.current.open) return false;
           const items = filteredItemsRef.current;
@@ -1011,6 +1063,8 @@ export const AdvancedEditor: React.FC = () => {
       },
     },
   });
+
+  editorRef.current = editor;
 
   // Keep selected item scrolled into view & align side tooltip vertically
   useEffect(() => {

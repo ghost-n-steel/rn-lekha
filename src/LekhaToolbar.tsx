@@ -1,0 +1,707 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  type ImageSourcePropType,
+} from 'react-native';
+import {
+  Images,
+  ToolbarContext,
+  useBridgeState,
+  useKeyboard,
+  useKeyboardAccessory,
+  type ArgsToolbarCB,
+  type EditorBridge,
+} from '@10play/tentap-editor';
+
+export interface TooltipRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface LekhaTooltipPayload {
+  id: string;
+  title: string;
+  description?: string;
+  shortcut?: string;
+  preferredPlacement: 'above' | 'below';
+  rect: TooltipRect;
+}
+
+export interface LekhaToolbarItem {
+  id: string;
+  label: string;
+  description: string;
+  shortcut?: string;
+  onPress: (args: ArgsToolbarCB) => () => void;
+  active: (args: ArgsToolbarCB) => boolean;
+  disabled: (args: ArgsToolbarCB) => boolean;
+  image: (args: ArgsToolbarCB) => ImageSourcePropType;
+}
+
+export function measureElementRect(node: any): Promise<TooltipRect | null> {
+  return new Promise((resolve) => {
+    if (!node) {
+      resolve(null);
+      return;
+    }
+    if (Platform.OS === 'web') {
+      try {
+        const el = typeof node.getBoundingClientRect === 'function' ? node : null;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          resolve({ x: r.left, y: r.top, width: r.width, height: r.height });
+          return;
+        }
+      } catch (_) {}
+    }
+    if (typeof node.measureInWindow === 'function') {
+      try {
+        node.measureInWindow((x: number, y: number, width: number, height: number) => {
+          if (typeof x === 'number' && typeof y === 'number') {
+            resolve({ x, y, width, height });
+          } else {
+            resolve(null);
+          }
+        });
+        return;
+      } catch (_) {}
+    }
+    resolve(null);
+  });
+}
+
+export const LekhaTooltipOverlay: React.FC<{
+  tooltip: LekhaTooltipPayload | null;
+  rootRect: TooltipRect | null;
+  isDark: boolean;
+}> = ({ tooltip, rootRect, isDark }) => {
+  const [cardSize, setCardSize] = useState<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    setCardSize(null);
+  }, [tooltip?.id, tooltip?.title, tooltip?.description]);
+
+  // Hover tooltips & desktop shortcut hints are Web-only; keep Mobile touch UI uncluttered
+  if (Platform.OS !== 'web' || !tooltip) return null;
+
+  const hasDesc = Boolean(tooltip.description);
+  const maxWidth = hasDesc ? 268 : 200;
+  const estWidth = Math.min(
+    maxWidth,
+    Math.max(
+      hasDesc ? 190 : 72,
+      tooltip.title.length * 7.2 + (tooltip.shortcut ? tooltip.shortcut.length * 6.5 + 18 : 0) + 22
+    )
+  );
+  const estHeight = hasDesc ? 58 : 30;
+  const tooltipW = cardSize?.width ?? estWidth;
+  const tooltipH = cardSize?.height ?? estHeight;
+
+  const originX = rootRect?.x ?? 0;
+  const originY = rootRect?.y ?? 0;
+  const containerW =
+    rootRect?.width ||
+    (typeof window !== 'undefined' ? window.innerWidth : 380);
+  const containerH =
+    rootRect?.height ||
+    (typeof window !== 'undefined' ? window.innerHeight : 640);
+  const winH = typeof window !== 'undefined' ? window.innerHeight : containerH;
+
+  let placement: 'above' | 'below' = tooltip.preferredPlacement;
+  if (placement === 'below' && tooltip.rect.y + tooltip.rect.height + tooltipH + 14 > winH) {
+    if (tooltip.rect.y - tooltipH - 14 >= 0) {
+      placement = 'above';
+    }
+  } else if (placement === 'above' && tooltip.rect.y - tooltipH - 14 < 0) {
+    if (tooltip.rect.y + tooltip.rect.height + tooltipH + 14 <= winH) {
+      placement = 'below';
+    }
+  }
+
+  const relBtnLeft = tooltip.rect.x - originX;
+  const relBtnTop = tooltip.rect.y - originY;
+  const btnCenterX = relBtnLeft + tooltip.rect.width / 2;
+
+  const clampedLeft = Math.max(8, Math.min(btnCenterX - tooltipW / 2, containerW - tooltipW - 8));
+  const arrowLeft = Math.max(10, Math.min(btnCenterX - clampedLeft - 5, tooltipW - 18));
+
+  const cardBg = isDark ? '#18181b' : '#0f172a';
+  const cardBorder = isDark ? '#3f3f46' : '#1e293b';
+  const shortcutBg = isDark ? '#27272a' : '#1e293b';
+
+  const positionStyle: any =
+    placement === 'below'
+      ? { top: relBtnTop + tooltip.rect.height + 8 }
+      : { bottom: Math.max(8, containerH - relBtnTop + 8) };
+
+  return (
+    <View
+      pointerEvents="none"
+      testID="lekha-tooltip"
+      accessibilityLabel={`${tooltip.title}${tooltip.description ? ` - ${tooltip.description}` : ''}`}
+      style={[styles.tooltipPortalWrapper, positionStyle, { left: clampedLeft, maxWidth }]}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (width > 0 && height > 0) {
+          setCardSize((prev) =>
+            prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+              ? prev
+              : { width, height }
+          );
+        }
+      }}
+      {...({ 'data-placement': placement, 'data-target-id': tooltip.id } as any)}
+    >
+      {placement === 'below' && (
+        <View
+          style={[
+            styles.arrowUp,
+            {
+              left: arrowLeft,
+              borderBottomColor: cardBg,
+            },
+          ]}
+        />
+      )}
+      <View
+        style={[
+          styles.tooltipCard,
+          {
+            backgroundColor: cardBg,
+            borderColor: cardBorder,
+          },
+        ]}
+      >
+        <View style={styles.tooltipHeaderRow}>
+          <Text style={styles.tooltipTitle}>{tooltip.title}</Text>
+          {tooltip.shortcut ? (
+            <View style={[styles.tooltipShortcutBadge, { backgroundColor: shortcutBg }]}>
+              <Text style={styles.tooltipShortcutText}>{tooltip.shortcut}</Text>
+            </View>
+          ) : null}
+        </View>
+        {tooltip.description ? (
+          <Text style={styles.tooltipDesc}>{tooltip.description}</Text>
+        ) : null}
+      </View>
+      {placement === 'above' && (
+        <View
+          style={[
+            styles.arrowDown,
+            {
+              left: arrowLeft,
+              borderTopColor: cardBg,
+            },
+          ]}
+        />
+      )}
+    </View>
+  );
+};
+
+interface TooltipButtonProps {
+  id: string;
+  title: string;
+  description?: string;
+  shortcut?: string;
+  preferredPlacement: 'above' | 'below';
+  onShowTooltip: (payload: LekhaTooltipPayload) => void;
+  onHideTooltip: (id?: string) => void;
+  onPress: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  style?: any;
+  testID?: string;
+  accessibilityLabel?: string;
+  children: React.ReactNode;
+}
+
+export const TooltipTouchable: React.FC<TooltipButtonProps> = ({
+  id,
+  title,
+  description,
+  shortcut,
+  preferredPlacement,
+  onShowTooltip,
+  onHideTooltip,
+  onPress,
+  disabled = false,
+  active = false,
+  style,
+  testID,
+  accessibilityLabel,
+  children,
+}) => {
+  const btnRef = useRef<any>(null);
+
+  const show = useCallback(() => {
+    if (Platform.OS !== 'web') return;
+    measureElementRect(btnRef.current).then((rect) => {
+      if (!rect) return;
+      onShowTooltip({
+        id,
+        title,
+        description,
+        shortcut,
+        preferredPlacement,
+        rect,
+      });
+    });
+  }, [description, id, onShowTooltip, preferredPlacement, shortcut, title]);
+
+  const hide = useCallback(() => {
+    onHideTooltip(id);
+  }, [id, onHideTooltip]);
+
+  const webHandlers =
+    Platform.OS === 'web'
+      ? {
+          onMouseEnter: show,
+          onMouseLeave: hide,
+          onFocus: show,
+          onBlur: hide,
+        }
+      : {};
+
+  return (
+    <TouchableOpacity
+      ref={btnRef}
+      testID={testID}
+      onPress={() => {
+        hide();
+        onPress();
+      }}
+      disabled={disabled}
+      style={style}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title}
+      accessibilityState={{ selected: active, disabled }}
+      {...(webHandlers as any)}
+    >
+      {children}
+    </TouchableOpacity>
+  );
+};
+
+const keepEditorFocus = {
+  onMouseDown: (event: any) => event.preventDefault(),
+};
+
+interface LekhaToolbarBtnProps {
+  item: LekhaToolbarItem;
+  args: ArgsToolbarCB;
+  editor: EditorBridge;
+  preferredPlacement: 'above' | 'below';
+  onShowTooltip: (payload: LekhaTooltipPayload) => void;
+  onHideTooltip: (id?: string) => void;
+}
+
+const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
+  item,
+  args,
+  editor,
+  preferredPlacement,
+  onShowTooltip,
+  onHideTooltip,
+}) => {
+  const btnRef = useRef<any>(null);
+  const { toolbar } = editor.theme;
+  const isActive = item.active(args);
+  const isDisabled = item.disabled(args);
+
+  const showTooltip = useCallback(() => {
+    if (Platform.OS !== 'web') return;
+    measureElementRect(btnRef.current).then((rect) => {
+      if (!rect) return;
+      onShowTooltip({
+        id: `tb-${item.id}`,
+        title: item.label,
+        description: item.description,
+        shortcut: item.shortcut,
+        preferredPlacement,
+        rect,
+      });
+    });
+  }, [item.description, item.id, item.label, item.shortcut, onShowTooltip, preferredPlacement]);
+
+  const hideTooltip = useCallback(() => {
+    onHideTooltip(`tb-${item.id}`);
+  }, [item.id, onHideTooltip]);
+
+  const webProps =
+    Platform.OS === 'web'
+      ? {
+          ...keepEditorFocus,
+          onMouseEnter: showTooltip,
+          onMouseLeave: hideTooltip,
+          onFocus: showTooltip,
+          onBlur: hideTooltip,
+        }
+      : {};
+
+  return (
+    <TouchableOpacity
+      ref={btnRef}
+      testID={`lekha-toolbar-btn-${item.id}`}
+      onPress={() => {
+        hideTooltip();
+        item.onPress(args)();
+      }}
+      disabled={isDisabled}
+      style={toolbar.toolbarButton}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      accessibilityState={{ selected: isActive, disabled: isDisabled }}
+      {...(webProps as any)}
+    >
+      <View
+        style={[
+          toolbar.iconWrapper,
+          isActive ? toolbar.iconWrapperActive : undefined,
+          isDisabled ? toolbar.iconWrapperDisabled : undefined,
+        ]}
+      >
+        <Image
+          source={item.image(args)}
+          style={[
+            toolbar.icon,
+            isActive ? toolbar.iconActive : undefined,
+            isDisabled ? toolbar.iconDisabled : undefined,
+          ]}
+          resizeMode="contain"
+        />
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+interface LekhaEditLinkBarProps {
+  editor: EditorBridge;
+  initialLink: string;
+  onEditLink: (link: string) => void;
+  onLinkIconClick: () => void;
+  onBlur?: () => void;
+  preferredPlacement: 'above' | 'below';
+  onShowTooltip: (payload: LekhaTooltipPayload) => void;
+  onHideTooltip: (id?: string) => void;
+}
+
+const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
+  editor,
+  initialLink,
+  onEditLink,
+  onLinkIconClick,
+  onBlur,
+  preferredPlacement,
+  onShowTooltip,
+  onHideTooltip,
+}) => {
+  const [link, setLink] = useState(initialLink || '');
+  const { linkBarTheme } = editor.theme.toolbar;
+
+  useEffect(() => {
+    setLink(initialLink || '');
+  }, [initialLink]);
+
+  const submit = () => onEditLink(link);
+
+  return (
+    <View style={linkBarTheme.addLinkContainer}>
+      <TooltipTouchable
+        id="tb-link-close"
+        title="Back to Toolbar"
+        description="Close link editor without applying"
+        preferredPlacement={preferredPlacement}
+        onShowTooltip={onShowTooltip}
+        onHideTooltip={onHideTooltip}
+        onPress={onLinkIconClick}
+        style={[editor.theme.toolbar.toolbarButton, linkBarTheme.linkToolbarButton]}
+        accessibilityLabel="Close link"
+      >
+        <View style={[editor.theme.toolbar.iconWrapper, editor.theme.toolbar.iconWrapperActive]}>
+          <Image
+            source={Images.link}
+            style={[editor.theme.toolbar.icon, editor.theme.toolbar.iconActive]}
+            resizeMode="contain"
+          />
+        </View>
+      </TooltipTouchable>
+      <TextInput
+        value={link}
+        onBlur={onBlur}
+        onChangeText={setLink}
+        onSubmitEditing={submit}
+        placeholder={(linkBarTheme as any).hintText ?? 'Type your URL here...'}
+        placeholderTextColor={linkBarTheme.placeholderTextColor}
+        autoFocus
+        style={linkBarTheme.linkInput}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="done"
+      />
+      <TooltipTouchable
+        id="tb-link-insert"
+        title="Apply Link"
+        description="Attach this URL to selected text"
+        preferredPlacement={preferredPlacement}
+        onShowTooltip={onShowTooltip}
+        onHideTooltip={onHideTooltip}
+        onPress={submit}
+        style={linkBarTheme.doneButton}
+        accessibilityLabel="Insert link"
+      >
+        <Text style={linkBarTheme.doneButtonText}>Insert</Text>
+      </TooltipTouchable>
+    </View>
+  );
+};
+
+export interface LekhaToolbarProps {
+  editor: EditorBridge;
+  items: LekhaToolbarItem[];
+  headingItems: LekhaToolbarItem[];
+  preferredTooltipPlacement: 'above' | 'below';
+  onShowTooltip: (payload: LekhaTooltipPayload) => void;
+  onHideTooltip: (id?: string) => void;
+  hidden?: boolean;
+}
+
+export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
+  editor,
+  items,
+  headingItems,
+  preferredTooltipPlacement,
+  onShowTooltip,
+  onHideTooltip,
+  hidden = false,
+}) => {
+  const editorState = useBridgeState(editor);
+  const { isKeyboardUp } = useKeyboard();
+  const [toolbarContext, setToolbarContext] = useState<ToolbarContext>(ToolbarContext.Main);
+  const closeLinkTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeLinkOnBlur = useRef(false);
+
+  useEffect(() => () => clearTimeout(closeLinkTimer.current), []);
+
+  const linkSelection = useRef(editorState.selection);
+  const { selection, isFocused } = editorState;
+  useEffect(() => {
+    const reselected = isFocused && selection.from !== selection.to;
+    if (toolbarContext !== ToolbarContext.Link || reselected) {
+      linkSelection.current = selection;
+    }
+  }, [selection, isFocused, toolbarContext]);
+
+  const wasKeyboardUp = useRef(isKeyboardUp);
+  useEffect(() => {
+    const dismissed = wasKeyboardUp.current && !isKeyboardUp;
+    wasKeyboardUp.current = isKeyboardUp;
+    if (!dismissed || toolbarContext !== ToolbarContext.Link) return;
+    const timer = setTimeout(() => setToolbarContext(ToolbarContext.Main), 300);
+    return () => clearTimeout(timer);
+  }, [isKeyboardUp, toolbarContext]);
+
+  const accessory = useKeyboardAccessory(
+    !hidden && toolbarContext !== ToolbarContext.Link
+  );
+
+  const args: ArgsToolbarCB = useMemo(
+    () => ({
+      editor,
+      editorState,
+      setToolbarContext,
+      toolbarContext,
+    }),
+    [editor, editorState, toolbarContext]
+  );
+
+  const activeItems =
+    toolbarContext === ToolbarContext.Heading ? headingItems : items;
+
+  const closeLinkBar = () => {
+    clearTimeout(closeLinkTimer.current);
+    closeLinkOnBlur.current = false;
+    setToolbarContext(ToolbarContext.Main);
+  };
+
+  if (hidden) return null;
+
+  if (toolbarContext === ToolbarContext.Link) {
+    return (
+      <View style={styles.webToolbarBar}>
+        <LekhaEditLinkBar
+          editor={editor}
+          initialLink={editorState.activeLink || ''}
+          onLinkIconClick={() => {
+            closeLinkBar();
+            editor.focus();
+          }}
+          onEditLink={(link) => {
+            if (Platform.OS !== 'android') {
+              editor.setLink(link);
+              editor.focus();
+              closeLinkBar();
+              return;
+            }
+            const { from, to } = linkSelection.current;
+            editor.setSelection(from, to);
+            editor.setLink(link);
+            editor.focus();
+            closeLinkOnBlur.current = true;
+            clearTimeout(closeLinkTimer.current);
+            closeLinkTimer.current = setTimeout(closeLinkBar, 1000);
+          }}
+          onBlur={() => {
+            if (closeLinkOnBlur.current) closeLinkBar();
+          }}
+          preferredPlacement={preferredTooltipPlacement}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
+        />
+      </View>
+    );
+  }
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.webToolbarBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="always"
+          onScrollBeginDrag={() => onHideTooltip()}
+          style={styles.webToolbarScroll}
+          contentContainerStyle={styles.webToolbarItems}
+        >
+          {activeItems.map((item) => (
+            <LekhaToolbarButton
+              key={item.id}
+              item={item}
+              args={args}
+              editor={editor}
+              preferredPlacement={preferredTooltipPlacement}
+              onShowTooltip={onShowTooltip}
+              onHideTooltip={onHideTooltip}
+            />
+          ))}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  return (
+    <FlatList
+      key={toolbarContext}
+      data={activeItems}
+      style={[editor.theme.toolbar.toolbarBody]}
+      renderItem={({ item }) => (
+        <LekhaToolbarButton
+          item={item}
+          args={args}
+          editor={editor}
+          preferredPlacement={preferredTooltipPlacement}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
+        />
+      )}
+      extraData={editor.theme}
+      keyExtractor={(item) => item.id}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="always"
+      onScrollBeginDrag={() => onHideTooltip()}
+      onLayout={accessory.onLayout}
+    />
+  );
+};
+
+const styles = StyleSheet.create({
+  webToolbarBar: {
+    flexDirection: 'row',
+    width: '100%',
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  webToolbarScroll: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  webToolbarItems: {
+    flexDirection: 'row',
+  },
+  tooltipPortalWrapper: {
+    position: 'absolute',
+    zIndex: 9999,
+    elevation: 20,
+  },
+  tooltipCard: {
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+  },
+  tooltipHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tooltipTitle: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  tooltipShortcutBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  tooltipShortcutText: {
+    color: '#cbd5e1',
+    fontSize: 10.5,
+    fontWeight: '600',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  tooltipDesc: {
+    color: '#cbd5e1',
+    fontSize: 11,
+    fontWeight: '400',
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  arrowUp: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderBottomWidth: 5,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+  },
+  arrowDown: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderTopWidth: 5,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+  },
+});
