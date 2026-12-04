@@ -9,18 +9,22 @@ const config = getDefaultConfig(projectRoot);
 // Watch the root workspace so source code in ../src can be imported
 config.watchFolders = [workspaceRoot];
 
-// Strictly resolve node_modules ONLY from example/node_modules
+// Prefer example/node_modules first, falling back to root node_modules for library dependencies
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
+  path.resolve(workspaceRoot, 'node_modules'),
 ];
 
-// Block the root node_modules directory so duplicate react/react-native runtimes are never bundled
+// Block duplicate React / React Native / TenTap / WebView singletons from root devDependencies
 const rootNodeModulesEscaped = path
   .resolve(workspaceRoot, 'node_modules')
-  .replace(/[/\\\\]/g, '[/\\\\\\\\\\\\\\\\]');
+  .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  .replace(/\\\\/g, '[/\\\\]');
 
 config.resolver.blockList = [
-  new RegExp(`^${rootNodeModulesEscaped}[/\\\\\\\\\\\\\\\\].*`),
+  new RegExp(
+    `^${rootNodeModulesEscaped}[/\\\\](?:react|react-dom|react-native|react-native-web|react-native-webview|@10play)[/\\\\].*`
+  ),
 ];
 
 // Force single instance of core libraries
