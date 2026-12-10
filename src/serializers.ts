@@ -1045,25 +1045,16 @@ export async function htmlToPdfBytes(
   const MARGIN_BOTTOM = 52;
   const CONTENT_W = PAGE_W - MARGIN_X * 2;
 
-  const palette = options?.isDark
-    ? {
-        bg: rgb(0.055, 0.055, 0.07),
-        heading: rgb(0.96, 0.96, 0.97),
-        text: rgb(0.86, 0.86, 0.9),
-        muted: rgb(0.63, 0.63, 0.68),
-        accent: rgb(0.51, 0.55, 0.97),
-        cardBg: rgb(0.11, 0.11, 0.14),
-        border: rgb(0.22, 0.22, 0.27),
-      }
-    : {
-        bg: rgb(1, 1, 1),
-        heading: rgb(0.05, 0.07, 0.13),
-        text: rgb(0.12, 0.16, 0.23),
-        muted: rgb(0.4, 0.45, 0.55),
-        accent: rgb(0.39, 0.4, 0.95),
-        cardBg: rgb(0.96, 0.97, 0.99),
-        border: rgb(0.86, 0.89, 0.94),
-      };
+  // Standard print-ready light palette (PDF always exports in light mode regardless of editor theme)
+  const palette = {
+    bg: rgb(1, 1, 1),
+    heading: rgb(0.05, 0.07, 0.13),
+    text: rgb(0.12, 0.16, 0.23),
+    muted: rgb(0.4, 0.45, 0.55),
+    accent: rgb(0.39, 0.4, 0.95),
+    cardBg: rgb(0.96, 0.97, 0.99),
+    border: rgb(0.86, 0.89, 0.94),
+  };
 
   const pages: PDFPage[] = [];
   let page: PDFPage;
@@ -1072,9 +1063,6 @@ export async function htmlToPdfBytes(
   const newPage = () => {
     page = pdfDoc.addPage([PAGE_W, PAGE_H]);
     pages.push(page);
-    if (options?.isDark) {
-      page.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: PAGE_H, color: palette.bg });
-    }
     y = PAGE_H - MARGIN_TOP;
   };
 
@@ -1557,7 +1545,6 @@ export async function buildExportPayloadAsync(params: {
 
   const binaryContent = await htmlToPdfBytes(html, {
     title,
-    isDark: params.isDark,
   });
   const base64 = uint8ToBase64(binaryContent);
 

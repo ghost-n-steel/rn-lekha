@@ -376,9 +376,15 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const [exportBusyFormat, setExportBusyFormat] = useState<LekhaDocumentFormat | null>(null);
     const [exportErrorMsg, setExportErrorMsg] = useState<string | null>(null);
 
+    const exportDropdownCardRef = useRef<any>(null);
     const exportScrollRef = useRef<any>(null);
     const exportRowRefs = useRef<Record<number, any>>({});
     const exportRowLayoutsRef = useRef<Record<number, { y: number; height: number }>>({});
+    const exportScrollOffsetRef = useRef(0);
+    const exportNavSourceRef = useRef<'keyboard' | 'pointer'>('keyboard');
+    const exportLastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
+    const highlightedExportIdxRef = useRef(highlightedExportIdx);
+    highlightedExportIdxRef.current = highlightedExportIdx;
 
     // Refs to prevent stale closures and suppress spurious initial onHtmlChange
     const hasUserEditedRef = useRef(false);
@@ -554,6 +560,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         const initialIdx = defaultFormat
           ? Math.max(0, availableExportFormats.indexOf(defaultFormat))
           : 0;
+        exportNavSourceRef.current = 'keyboard';
+        exportLastPointerPosRef.current = null;
+        exportScrollOffsetRef.current = 0;
         setHighlightedExportIdx(initialIdx);
         measureElementRect(exportBtnRef.current).then((rect) => {
           setExportTriggerRect(rect);
@@ -950,25 +959,67 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       [flashHeaderStatus, performExportDocument]
     );
 
-    // Scroll highlighted dropdown option cleanly into view when navigating via keyboard
+    // Move focus to the dropdown card on Web open so editor iframe/trigger button never hijacks keys
     useEffect(() => {
-      if (!exportDropdownVisible) return;
-      const layout = exportRowLayoutsRef.current[highlightedExportIdx];
-      if (layout && exportScrollRef.current) {
-        const listVisibleH = 190;
-        const targetY = Math.max(0, layout.y + layout.height / 2 - listVisibleH / 2);
-        exportScrollRef.current.scrollTo({ y: targetY, animated: true });
-      }
-      if (Platform.OS === 'web') {
-        const domNode = exportRowRefs.current[highlightedExportIdx];
-        if (domNode && typeof domNode.scrollIntoView === 'function') {
+      if (!exportDropdownVisible || Platform.OS !== 'web') return;
+      const raf = requestAnimationFrame(() => {
+        const cardNode = exportDropdownCardRef.current;
+        if (cardNode && typeof cardNode.focus === 'function') {
           try {
-            domNode.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            cardNode.focus({ preventScroll: true });
           } catch (_) {
             try {
-              domNode.scrollIntoView({ block: 'nearest' });
+              cardNode.focus();
             } catch (_) {}
           }
+        }
+      });
+      return () => cancelAnimationFrame(raf);
+    }, [exportDropdownVisible]);
+
+    // Scroll highlighted dropdown option cleanly into view ONLY on keyboard navigation
+    useEffect(() => {
+      if (!exportDropdownVisible || exportNavSourceRef.current !== 'keyboard') return;
+
+      if (Platform.OS === 'web') {
+        const scrollNode =
+          exportScrollRef.current?.getScrollableNode?.() ?? exportScrollRef.current;
+        const rowNode = exportRowRefs.current[highlightedExportIdx];
+        if (
+          scrollNode &&
+          rowNode &&
+          typeof scrollNode.getBoundingClientRect === 'function' &&
+          typeof rowNode.getBoundingClientRect === 'function'
+        ) {
+          const containerRect = scrollNode.getBoundingClientRect();
+          const rowRect = rowNode.getBoundingClientRect();
+          const pad = 6;
+          if (rowRect.top < containerRect.top + pad) {
+            scrollNode.scrollTop = Math.max(
+              0,
+              scrollNode.scrollTop - (containerRect.top + pad - rowRect.top)
+            );
+          } else if (rowRect.bottom > containerRect.bottom - pad) {
+            scrollNode.scrollTop =
+              scrollNode.scrollTop + (rowRect.bottom - (containerRect.bottom - pad));
+          }
+        }
+        return;
+      }
+
+      const layout = exportRowLayoutsRef.current[highlightedExportIdx];
+      if (layout && exportScrollRef.current) {
+        const listVisibleH = 205;
+        const pad = 6;
+        const curY = exportScrollOffsetRef.current;
+        if (layout.y < curY + pad) {
+          const nextY = Math.max(0, layout.y - pad);
+          exportScrollOffsetRef.current = nextY;
+          exportScrollRef.current.scrollTo({ y: nextY, animated: false });
+        } else if (layout.y + layout.height > curY + listVisibleH - pad) {
+          const nextY = Math.max(0, layout.y + layout.height - listVisibleH + pad);
+          exportScrollOffsetRef.current = nextY;
+          exportScrollRef.current.scrollTo({ y: nextY, animated: false });
         }
       }
     }, [exportDropdownVisible, highlightedExportIdx]);
@@ -985,38 +1036,52 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopPropagation();
-          setHighlightedExportIdx((prev) => (prev + 1) % count);
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
+          setHighlightedExportIdx((prev) => Math.min(count - 1, prev + 1));
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
-          setHighlightedExportIdx((prev) => (prev - 1 + count) % count);
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
+          setHighlightedExportIdx((prev) => Math.max(0, prev - 1));
         } else if (e.key === 'Home') {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
           setHighlightedExportIdx(0);
         } else if (e.key === 'End') {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
           setHighlightedExportIdx(count - 1);
         } else if (e.key === 'PageDown') {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
           setHighlightedExportIdx((prev) => Math.min(count - 1, prev + 3));
         } else if (e.key === 'PageUp') {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
+          exportNavSourceRef.current = 'keyboard';
           setHighlightedExportIdx((prev) => Math.max(0, prev - 3));
         } else if (e.key === 'Enter' || e.key === ' ') {
           if (exportBusyFormat !== null) return;
           e.preventDefault();
           e.stopPropagation();
-          const selectedFormat = availableExportFormats[highlightedExportIdx];
+          e.stopImmediatePropagation?.();
+          const selectedFormat = availableExportFormats[highlightedExportIdxRef.current];
           if (selectedFormat) {
             handleSelectDirectExport(selectedFormat);
           }
         } else if (e.key === 'Escape' || e.key === 'Tab') {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
           setExportDropdownVisible(false);
         }
       };
@@ -1028,7 +1093,6 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       exportBusyFormat,
       exportDropdownVisible,
       handleSelectDirectExport,
-      highlightedExportIdx,
     ]);
 
     // Heading sub-toolbar items (Aa): H1, H2, H3
@@ -1628,6 +1692,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
               onPress={() => setExportDropdownVisible(false)}
             />
             <View
+              ref={exportDropdownCardRef}
               testID="lekha-export-dropdown"
               style={[
                 styles.exportDropdownCard,
@@ -1638,7 +1703,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                   backgroundColor: cardBg,
                   borderColor,
                 },
+                Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
               ]}
+              {...(Platform.OS === 'web' ? ({ tabIndex: -1 } as any) : {})}
             >
               <View style={[styles.exportDropdownHeader, { borderBottomColor: borderColor }]}>
                 <Text style={[styles.exportDropdownTitle, { color: textColor }]}>
@@ -1656,6 +1723,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 testID="lekha-export-scroll"
                 style={styles.exportDropdownList}
                 contentContainerStyle={styles.exportDropdownListContent}
+                onScroll={(e) => {
+                  exportScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+                }}
+                scrollEventThrottle={16}
                 nestedScrollEnabled
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator
@@ -1695,7 +1766,25 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                       accessibilityState={{ selected: isHighlighted }}
                       {...(Platform.OS === 'web'
                         ? {
-                            onMouseEnter: () => setHighlightedExportIdx(idx),
+                            onMouseMove: (e: any) => {
+                              const x = e?.clientX ?? e?.nativeEvent?.clientX;
+                              const y = e?.clientY ?? e?.nativeEvent?.clientY;
+                              const prev = exportLastPointerPosRef.current;
+                              if (
+                                typeof x === 'number' &&
+                                typeof y === 'number' &&
+                                prev &&
+                                prev.x === x &&
+                                prev.y === y
+                              ) {
+                                return;
+                              }
+                              if (typeof x === 'number' && typeof y === 'number') {
+                                exportLastPointerPosRef.current = { x, y };
+                              }
+                              exportNavSourceRef.current = 'pointer';
+                              setHighlightedExportIdx((cur) => (cur === idx ? cur : idx));
+                            },
                             'data-highlighted': isHighlighted ? 'true' : 'false',
                           }
                         : {})}
