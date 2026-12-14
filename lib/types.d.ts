@@ -1,6 +1,15 @@
 import type { ReactNode } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 export type ThemeMode = 'light' | 'dark';
 export type ToolbarPosition = 'top' | 'bottom' | 'hidden';
+export type LekhaContentPadding = number | {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+    horizontal?: number;
+    vertical?: number;
+};
 export type LekhaDocumentFormat = 'markdown' | 'html' | 'json' | 'text' | 'pdf';
 export type LekhaImportFormat = LekhaDocumentFormat | 'docx';
 export type LekhaImportMode = 'replace' | 'insert';
@@ -29,6 +38,51 @@ export interface WikiLinkItem {
     category: string;
     pageId: string;
 }
+export interface LekhaUser {
+    id: string;
+    name: string;
+    color?: string;
+    avatarUrl?: string;
+}
+export interface LekhaCollaborator {
+    user: LekhaUser;
+    selectedBlock?: string;
+    cursorOffset?: number;
+    isTyping?: boolean;
+    updatedAt?: number;
+}
+export interface LekhaStorageAdapter {
+    getItem: (key: string) => string | null | Promise<string | null>;
+    setItem: (key: string, value: string) => void | Promise<void>;
+    removeItem?: (key: string) => void | Promise<void>;
+}
+export interface LekhaStoredDocument {
+    content: string | Record<string, any>;
+    format: 'html' | 'json';
+    rev: number;
+    updatedAt: number;
+    senderId: string;
+}
+export type LekhaSyncEvent = {
+    type: 'doc';
+    key: string;
+    content: string | Record<string, any>;
+    format: 'html' | 'json';
+    rev: number;
+    updatedAt: number;
+    senderId: string;
+} | {
+    type: 'presence';
+    key: string;
+    presence: LekhaCollaborator;
+    senderId: string;
+    updatedAt: number;
+} | {
+    type: 'clear';
+    key: string;
+    senderId: string;
+    updatedAt: number;
+};
 export interface LekhaDocumentPackage {
     format: 'rn-lekha';
     version: 1;
@@ -95,6 +149,10 @@ export interface LekhaEditorRef {
     setContent: (content: string | Record<string, any>, options?: {
         emitChange?: boolean;
     }) => void;
+    /** Apply remote collaborator / multi-tab content cleanly without echo loops */
+    applyRemoteContent: (content: string | Record<string, any>) => void;
+    /** Toggle editable / read-only mode imperatively */
+    setEditable: (editable: boolean) => void;
     /** Parse and load DOCX, Markdown, HTML, JSON package, TipTap JSON, or Plain Text */
     importDocument: (input: string | ArrayBuffer | Uint8Array | Record<string, any>, options?: LekhaImportOptions) => Promise<LekhaImportedResult>;
     /** Insert HTML, text, or TipTap JSON at the current cursor position */
@@ -123,7 +181,7 @@ export interface LekhaEditorProps {
     mentions?: MentionItem[];
     /** Internal wiki-link suggestions for '[[' triggers and toolbar picker */
     wikiLinks?: WikiLinkItem[];
-    /** Show the floating live word and character count badge at the bottom-right corner (default: true) */
+    /** Show the floating live word and character count badge at the bottom-right corner (default: true, or false when dynamicHeight is true) */
     showStatsBar?: boolean;
     /** Show built-in Copy, Import & Export action buttons in the compact top bar (default: true) */
     showExportImport?: boolean;
@@ -137,10 +195,44 @@ export interface LekhaEditorProps {
     autofocus?: boolean;
     /** Position of the formatting toolbar (default: 'top') */
     toolbarPosition?: ToolbarPosition;
+    /** Enable or disable editing (default: true) */
+    editable?: boolean;
+    /** Shorthand to put editor into read-only mode (default: false) */
+    readOnly?: boolean;
+    /** Storage key for automatic persistence and multi-tab sync */
+    persistKey?: string | null;
+    /** Custom sync/async storage adapter (e.g. AsyncStorage or MMKV on Expo Mobile) */
+    storageAdapter?: LekhaStorageAdapter;
+    /** Enable multi-tab / multi-instance sync when persistKey is provided (default: true) */
+    enableMultiTabSync?: boolean;
+    /** Current user metadata for local presence broadcasting */
+    user?: LekhaUser;
+    /** External collaborator presence badges displayed in the editor */
+    collaborators?: LekhaCollaborator[];
+    /** Callback fired when remote/tab collaborator presence changes */
+    onPresenceChange?: (presence: LekhaCollaborator) => void;
+    /** Test ID prefix for all internal controls (default: 'lekha') */
+    testID?: string;
+    /** Custom style applied to the outer LekhaEditor container View */
+    containerStyle?: StyleProp<ViewStyle>;
+    /** Custom style applied to the inner RichText WebView / iframe surface */
+    editorStyle?: StyleProp<ViewStyle>;
+    /** Override root and editor surface background color (supports 'transparent') */
+    backgroundColor?: string;
+    /** Custom inner padding (px) for the editable TipTap ProseMirror area */
+    contentPadding?: LekhaContentPadding;
+    /** Custom CSS min-height for the editable TipTap ProseMirror area (e.g., 44 or 'auto') */
+    minHeight?: number | string;
+    /** Auto-resize editor height to fit its content (ideal for compact/inline composers, default: false) */
+    dynamicHeight?: boolean;
+    /** Additional raw CSS appended to the injected TipTap stylesheet */
+    customCss?: string;
     /** Callback fired when editor document content changes */
     onChange?: () => void;
     /** Callback fired with debounced HTML string when user edits content */
     onHtmlChange?: (html: string) => void;
+    /** Callback fired with debounced TipTap JSON object when user edits content */
+    onJsonChange?: (json: Record<string, any>) => void;
     /** Callback fired whenever word or character count updates */
     onStatsChange?: (stats: EditorStats) => void;
     /** Custom handler when user exports via built-in Export menu (overrides default download/share) */
@@ -159,4 +251,6 @@ export interface LekhaEditorProps {
         title: string;
         pageId?: string;
     }) => void;
+    /** Custom handler when an external URL or bookmark is opened */
+    onOpenUrl?: (url: string) => void;
 }

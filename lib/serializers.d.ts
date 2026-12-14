@@ -18,6 +18,7 @@ export declare const EXPORT_FORMAT_META: Record<LekhaDocumentFormat, {
 export declare function sanitizeFilenameBase(title?: string): string;
 export declare function getExportFilename(format: LekhaDocumentFormat, title?: string): string;
 export declare function detectDocxBinary(input: ArrayBuffer | Uint8Array): boolean;
+export declare function sanitizeLekhaHtml(html: string): string;
 export declare function htmlToMarkdown(html: string): string;
 export declare function htmlToPlainText(html: string): string;
 export declare function plainTextToHtml(text: string): string;

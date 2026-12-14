@@ -1,4 +1,4 @@
-import type { MentionItem, WikiLinkItem } from './types';
+import type { LekhaContentPadding, MentionItem, WikiLinkItem } from './types';
 
 export const DEFAULT_MENTIONS: MentionItem[] = [
   { id: 'alex', name: 'Alex Rivera', role: 'Lead Architect', initials: 'AR' },
@@ -32,15 +32,137 @@ export const CODE_LANGUAGES = [
   { label: 'Markdown', value: 'markdown' },
 ];
 
+export interface LekhaThemeCssOptions {
+  isMobile?: boolean;
+  placeholder?: string;
+  backgroundColor?: string;
+  contentPadding?: LekhaContentPadding;
+  minHeight?: number | string;
+  dynamicHeight?: boolean;
+  customCss?: string;
+}
+
+const CSS_UNSAFE_PATTERN =
+  /[;{}<>\\`\r\n]|!important|expression\s*\(|url\s*\(|javascript:|\/\*|\*\//i;
+
+function sanitizeFinitePx(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(value, 2000));
+  }
+  return fallback;
+}
+
+function sanitizeCssColor(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  if (CSS_UNSAFE_PATTERN.test(trimmed)) return fallback;
+  if (!/^[#a-zA-Z0-9(),.%\s-]+$/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+function sanitizeCssMinHeight(value: unknown): string | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return `${Math.max(0, Math.min(value, 10000))}px`;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (CSS_UNSAFE_PATTERN.test(trimmed)) return null;
+    if (!/^[a-zA-Z0-9().%+\-\s/*]+$/.test(trimmed)) return null;
+    return trimmed;
+  }
+  return null;
+}
+
+function sanitizeCssPlaceholder(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"')
+    .replace(/\r\n|\r|\n/g, '\\A ')
+    .replace(/</g, '\\3C ')
+    .replace(/>/g, '\\3E ');
+}
+
+function resolvePaddingValues(
+  padding?: LekhaContentPadding,
+  dynamicHeight: boolean = false
+): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  isCustom: boolean;
+} {
+  const defaultPad = dynamicHeight
+    ? { top: 10, right: 12, bottom: 8, left: 12, isCustom: false }
+    : { top: 20, right: 24, bottom: 220, left: 24, isCustom: false };
+
+  if (padding === undefined) {
+    return defaultPad;
+  }
+  if (typeof padding === 'number') {
+    if (!Number.isFinite(padding)) {
+      return defaultPad;
+    }
+    const v = sanitizeFinitePx(padding, 0);
+    return { top: v, right: v, bottom: v, left: v, isCustom: true };
+  }
+  if (typeof padding !== 'object' || padding === null) {
+    return defaultPad;
+  }
+  return {
+    top: sanitizeFinitePx(padding.top ?? padding.vertical, 0),
+    right: sanitizeFinitePx(padding.right ?? padding.horizontal, 0),
+    bottom: sanitizeFinitePx(padding.bottom ?? padding.vertical, 0),
+    left: sanitizeFinitePx(padding.left ?? padding.horizontal, 0),
+    isCustom: true,
+  };
+}
+
 /**
  * Returns theme-adaptive CSS injected into the rn-lekha TipTap editor surface.
  */
 export function getLekhaThemeCss(
   isDark: boolean,
-  isMobile: boolean = false,
+  isMobileOrOptions: boolean | LekhaThemeCssOptions = false,
   customPlaceholder?: string
 ): string {
-  const bg = isDark ? '#09090b' : '#ffffff';
+  const opts: LekhaThemeCssOptions =
+    typeof isMobileOrOptions === 'object' && isMobileOrOptions !== null
+      ? isMobileOrOptions
+      : { isMobile: isMobileOrOptions, placeholder: customPlaceholder };
+
+  const isMobile = opts.isMobile ?? false;
+  const isDynamic = Boolean(opts.dynamicHeight);
+  const placeholderText = opts.placeholder ?? customPlaceholder;
+  const defaultBg = isDark ? '#09090b' : '#ffffff';
+  const bg = sanitizeCssColor(opts.backgroundColor, defaultBg);
+  const pad = resolvePaddingValues(opts.contentPadding, isDynamic);
+  const paddingCss = `${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px`;
+  const scrollPaddingBottom = pad.isCustom
+    ? Math.min(140, Math.max(8, pad.bottom + 8))
+    : isDynamic
+    ? 12
+    : 140;
+
+  const customMinHeight = sanitizeCssMinHeight(opts.minHeight);
+  const hasExplicitMinHeight = customMinHeight !== null;
+  const resolvedMinHeight = hasExplicitMinHeight
+    ? customMinHeight
+    : isDynamic
+    ? '0'
+    : pad.isCustom
+    ? '100%'
+    : 'calc(100vh - 20px)';
+  const minHeightRule =
+    isDynamic && !hasExplicitMinHeight
+      ? 'min-height: 0;'
+      : `min-height: ${resolvedMinHeight} !important;`;
+  const isCompactMode = pad.isCustom || isDynamic || hasExplicitMinHeight;
+
   const text = isDark ? '#f4f4f5' : '#09090b';
   const textSecondary = isDark ? '#a1a1aa' : '#64748b';
   const border = isDark ? '#27272a' : '#e2e8f0';
@@ -58,13 +180,16 @@ export function getLekhaThemeCss(
   const defaultPlaceholder = isMobile
     ? 'Start writing...'
     : 'Type "/" for commands, or start writing...';
-  const escapedPlaceholder = (customPlaceholder || defaultPlaceholder)
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "\\'");
+  const escapedPlaceholder = sanitizeCssPlaceholder(placeholderText || defaultPlaceholder);
+  const safeCustomCss =
+    typeof opts.customCss === 'string' && opts.customCss.trim().length > 0
+      ? opts.customCss.replace(/<\/style/gi, '')
+      : '';
 
   return `
     /* === GLOBAL ROOT & PADDING FIX === */
     html, body {
+      background: ${bg} !important;
       background-color: ${bg} !important;
       color: ${text} !important;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
@@ -75,26 +200,45 @@ export function getLekhaThemeCss(
     }
 
     #root, .tentap-root, #root > div:first-child {
+      background: ${bg} !important;
       background-color: ${bg} !important;
       color: ${text} !important;
       box-sizing: border-box !important;
-      scroll-padding-bottom: 140px !important;
+      scroll-padding-bottom: ${scrollPaddingBottom}px !important;
       scroll-behavior: smooth !important;
     }
 
-    /* Generous margins: text never touches screen edge and Enter never clips */
+    /* Configurable margins & min-height for document or inline/compact mode */
     #root .ProseMirror,
     .tiptap,
     .ProseMirror {
+      background: ${bg} !important;
       background-color: ${bg} !important;
       color: ${text} !important;
-      padding: 20px 24px 220px 24px !important;
-      min-height: calc(100vh - 20px) !important;
+      padding: ${paddingCss} !important;
+      ${minHeightRule}
       box-sizing: border-box !important;
       outline: none !important;
       word-break: break-word !important;
       overflow-wrap: break-word !important;
       caret-color: ${caretColor} !important;
+    }
+    .ProseMirror[contenteditable="false"] {
+      caret-color: transparent !important;
+    }
+    .ProseMirror[contenteditable="false"] .block-close-btn {
+      display: none !important;
+    }
+    ${
+      isCompactMode
+        ? `
+    .ProseMirror > :first-child {
+      margin-top: 0 !important;
+    }
+    .ProseMirror > :last-child {
+      margin-bottom: 0 !important;
+    }`
+        : ''
     }
 
     /* === GHOST PLACEHOLDER SUPPRESSION === */
@@ -970,5 +1114,6 @@ export function getLekhaThemeCss(
       line-height: 1.4;
       z-index: 10000;
     }
+    ${safeCustomCss ? `\n    /* === CUSTOM USER CSS === */\n${safeCustomCss}` : ''}
   `;
 }

@@ -21,10 +21,20 @@ const rootNodeModulesEscaped = path
   .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   .replace(/\\\\/g, '[/\\\\]');
 
+const duplicateSingletonBlockRegex = new RegExp(
+  `^${rootNodeModulesEscaped}[/\\\\](?:react|react-dom|react-native|react-native-web|react-native-webview|@10play)[/\\\\].*`
+);
+
+const existingBlockList = config.resolver.blockList;
+const normalizedExistingBlockList = Array.isArray(existingBlockList)
+  ? existingBlockList
+  : existingBlockList
+  ? [existingBlockList]
+  : [];
+
 config.resolver.blockList = [
-  new RegExp(
-    `^${rootNodeModulesEscaped}[/\\\\](?:react|react-dom|react-native|react-native-web|react-native-webview|@10play)[/\\\\].*`
-  ),
+  ...normalizedExistingBlockList,
+  duplicateSingletonBlockRegex,
 ];
 
 // Force single instance of core libraries

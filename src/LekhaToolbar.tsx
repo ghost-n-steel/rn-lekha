@@ -20,6 +20,79 @@ import {
   type ArgsToolbarCB,
   type EditorBridge,
 } from '@10play/tentap-editor';
+import type { ToolbarPosition } from './types';
+
+const CONTROL_CHARS_AND_SPACE = /[\u0000-\u001F\u007F]/g;
+const SCHEME_PREFIX = /^([a-zA-Z][a-zA-Z0-9+.-]*):/;
+const HOST_WITH_PORT = /^([^\s/?#:]+):\d+(?:[/?#]|$)/;
+const BARE_EMAIL = /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/;
+
+/**
+ * Validates and normalizes external URLs for links, bookmarks, YouTube embeds, and OPEN_URL.
+ * Allows http:, https:, mailto:, tel: (unless allowMailtoTel is false), and normalizes bare
+ * domains (e.g. "example.com" -> "https://example.com"). Blocks javascript:, vbscript:, data:, etc.
+ */
+export function sanitizeExternalUrl(
+  rawUrl: unknown,
+  options: { allowMailtoTel?: boolean; defaultProtocol?: 'http' | 'https' } = {}
+): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const allowMailtoTel = options.allowMailtoTel ?? true;
+  const defaultProtocol = options.defaultProtocol ?? 'https';
+
+  const stripped = rawUrl.replace(CONTROL_CHARS_AND_SPACE, '').trim();
+  if (!stripped) return null;
+
+  // Check if leading portion has a URL scheme (ignoring host:port like localhost:3000)
+  const compactForScheme = stripped.replace(/\s+/g, '');
+  const schemeMatch = SCHEME_PREFIX.exec(compactForScheme);
+  const hostPortMatch = HOST_WITH_PORT.exec(stripped);
+  const isHostWithPort = Boolean(
+    hostPortMatch?.[1] &&
+      (hostPortMatch[1].includes('.') || hostPortMatch[1].toLowerCase() === 'localhost')
+  );
+
+  if (schemeMatch && !isHostWithPort) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme === 'http' || scheme === 'https') {
+      if (!/^https?:\/\/[^\s/?#]+/i.test(stripped)) return null;
+      return stripped;
+    }
+    if (scheme === 'mailto') {
+      if (!allowMailtoTel) return null;
+      if (!/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+/i.test(stripped)) return null;
+      return stripped;
+    }
+    if (scheme === 'tel') {
+      if (!allowMailtoTel) return null;
+      if (!/^tel:[0-9+().\-\s]+$/i.test(stripped) || !/\d/.test(stripped)) return null;
+      return stripped;
+    }
+    // Block javascript:, vbscript:, data:, file:, etc.
+    return null;
+  }
+
+  if (stripped.startsWith('//')) {
+    const candidate = `${defaultProtocol}:${stripped}`;
+    return /^https?:\/\/[^\s/?#]+/i.test(candidate) ? candidate : null;
+  }
+
+  if (BARE_EMAIL.test(stripped)) {
+    return allowMailtoTel ? `mailto:${stripped}` : null;
+  }
+
+  if (/\s/.test(stripped)) return null;
+
+  // Bare domain or host:port (e.g. "example.com/path" or "localhost:3000")
+  if (
+    /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/.test(stripped) ||
+    /^localhost(?::\d+)?(?:[/?#].*)?$/i.test(stripped)
+  ) {
+    return `${defaultProtocol}://${stripped}`;
+  }
+
+  return null;
+}
 
 export interface TooltipRect {
   x: number;
@@ -84,7 +157,8 @@ export const LekhaTooltipOverlay: React.FC<{
   tooltip: LekhaTooltipPayload | null;
   rootRect: TooltipRect | null;
   isDark: boolean;
-}> = ({ tooltip, rootRect, isDark }) => {
+  testIDPrefix?: string;
+}> = ({ tooltip, rootRect, isDark, testIDPrefix = 'lekha' }) => {
   const [cardSize, setCardSize] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
@@ -147,7 +221,7 @@ export const LekhaTooltipOverlay: React.FC<{
   return (
     <View
       pointerEvents="none"
-      testID="lekha-tooltip"
+      testID={`${testIDPrefix}-tooltip`}
       accessibilityLabel={`${tooltip.title}${tooltip.description ? ` - ${tooltip.description}` : ''}`}
       style={[styles.tooltipPortalWrapper, positionStyle, { left: clampedLeft, maxWidth }]}
       onLayout={(e) => {
@@ -217,6 +291,7 @@ interface TooltipButtonProps {
   preferredPlacement: 'above' | 'below';
   onShowTooltip: (payload: LekhaTooltipPayload) => void;
   onHideTooltip: (id?: string) => void;
+  onTooltipHoverStart?: (id: string) => void;
   onPress: () => void;
   disabled?: boolean;
   active?: boolean;
@@ -234,6 +309,7 @@ export const TooltipTouchable: React.FC<TooltipButtonProps> = ({
   preferredPlacement,
   onShowTooltip,
   onHideTooltip,
+  onTooltipHoverStart,
   onPress,
   disabled = false,
   active = false,
@@ -243,11 +319,20 @@ export const TooltipTouchable: React.FC<TooltipButtonProps> = ({
   children,
 }) => {
   const btnRef = useRef<any>(null);
+  const isHoveredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      isHoveredRef.current = false;
+    };
+  }, []);
 
   const show = useCallback(() => {
     if (Platform.OS !== 'web') return;
+    isHoveredRef.current = true;
+    onTooltipHoverStart?.(id);
     measureElementRect(btnRef.current).then((rect) => {
-      if (!rect) return;
+      if (!rect || !isHoveredRef.current) return;
       onShowTooltip({
         id,
         title,
@@ -257,9 +342,10 @@ export const TooltipTouchable: React.FC<TooltipButtonProps> = ({
         rect,
       });
     });
-  }, [description, id, onShowTooltip, preferredPlacement, shortcut, title]);
+  }, [description, id, onShowTooltip, onTooltipHoverStart, preferredPlacement, shortcut, title]);
 
   const hide = useCallback(() => {
+    isHoveredRef.current = false;
     onHideTooltip(id);
   }, [id, onHideTooltip]);
 
@@ -305,6 +391,8 @@ interface LekhaToolbarBtnProps {
   preferredPlacement: 'above' | 'below';
   onShowTooltip: (payload: LekhaTooltipPayload) => void;
   onHideTooltip: (id?: string) => void;
+  onTooltipHoverStart?: (id: string) => void;
+  testIDPrefix: string;
 }
 
 const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
@@ -314,18 +402,30 @@ const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
   preferredPlacement,
   onShowTooltip,
   onHideTooltip,
+  onTooltipHoverStart,
+  testIDPrefix,
 }) => {
   const btnRef = useRef<any>(null);
+  const isHoveredRef = useRef(false);
   const { toolbar } = editor.theme;
   const isActive = item.active(args);
   const isDisabled = item.disabled(args);
+  const tooltipId = `tb-${item.id}`;
+
+  useEffect(() => {
+    return () => {
+      isHoveredRef.current = false;
+    };
+  }, []);
 
   const showTooltip = useCallback(() => {
     if (Platform.OS !== 'web') return;
+    isHoveredRef.current = true;
+    onTooltipHoverStart?.(tooltipId);
     measureElementRect(btnRef.current).then((rect) => {
-      if (!rect) return;
+      if (!rect || !isHoveredRef.current) return;
       onShowTooltip({
-        id: `tb-${item.id}`,
+        id: tooltipId,
         title: item.label,
         description: item.description,
         shortcut: item.shortcut,
@@ -333,11 +433,20 @@ const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
         rect,
       });
     });
-  }, [item.description, item.id, item.label, item.shortcut, onShowTooltip, preferredPlacement]);
+  }, [
+    item.description,
+    item.label,
+    item.shortcut,
+    onShowTooltip,
+    onTooltipHoverStart,
+    preferredPlacement,
+    tooltipId,
+  ]);
 
   const hideTooltip = useCallback(() => {
-    onHideTooltip(`tb-${item.id}`);
-  }, [item.id, onHideTooltip]);
+    isHoveredRef.current = false;
+    onHideTooltip(tooltipId);
+  }, [onHideTooltip, tooltipId]);
 
   const webProps =
     Platform.OS === 'web'
@@ -353,7 +462,7 @@ const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
   return (
     <TouchableOpacity
       ref={btnRef}
-      testID={`lekha-toolbar-btn-${item.id}`}
+      testID={`${testIDPrefix}-toolbar-btn-${item.id}`}
       onPress={() => {
         hideTooltip();
         item.onPress(args)();
@@ -396,6 +505,7 @@ interface LekhaEditLinkBarProps {
   preferredPlacement: 'above' | 'below';
   onShowTooltip: (payload: LekhaTooltipPayload) => void;
   onHideTooltip: (id?: string) => void;
+  onTooltipHoverStart?: (id: string) => void;
 }
 
 const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
@@ -407,15 +517,32 @@ const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
   preferredPlacement,
   onShowTooltip,
   onHideTooltip,
+  onTooltipHoverStart,
 }) => {
   const [link, setLink] = useState(initialLink || '');
+  const [linkError, setLinkError] = useState(false);
   const { linkBarTheme } = editor.theme.toolbar;
 
   useEffect(() => {
     setLink(initialLink || '');
+    setLinkError(false);
   }, [initialLink]);
 
-  const submit = () => onEditLink(link);
+  const submit = () => {
+    const trimmed = link.trim();
+    if (!trimmed) {
+      setLinkError(false);
+      onEditLink('');
+      return;
+    }
+    const safe = sanitizeExternalUrl(trimmed, { allowMailtoTel: true });
+    if (!safe) {
+      setLinkError(true);
+      return;
+    }
+    setLinkError(false);
+    onEditLink(safe);
+  };
 
   return (
     <View style={linkBarTheme.addLinkContainer}>
@@ -426,6 +553,7 @@ const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
         preferredPlacement={preferredPlacement}
         onShowTooltip={onShowTooltip}
         onHideTooltip={onHideTooltip}
+        onTooltipHoverStart={onTooltipHoverStart}
         onPress={onLinkIconClick}
         style={[editor.theme.toolbar.toolbarButton, linkBarTheme.linkToolbarButton]}
         accessibilityLabel="Close link"
@@ -441,12 +569,27 @@ const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
       <TextInput
         value={link}
         onBlur={onBlur}
-        onChangeText={setLink}
+        onChangeText={(txt) => {
+          setLink(txt);
+          if (linkError) setLinkError(false);
+        }}
         onSubmitEditing={submit}
-        placeholder={(linkBarTheme as any).hintText ?? 'Type your URL here...'}
-        placeholderTextColor={linkBarTheme.placeholderTextColor}
+        onKeyPress={(e: any) => {
+          if (e?.nativeEvent?.key === 'Escape') {
+            onLinkIconClick();
+          }
+        }}
+        placeholder={
+          linkError
+            ? 'Invalid URL (http/https/mailto/tel only)'
+            : (linkBarTheme as any).hintText ?? 'Type your URL here...'
+        }
+        placeholderTextColor={linkError ? '#ef4444' : linkBarTheme.placeholderTextColor}
         autoFocus
-        style={linkBarTheme.linkInput}
+        style={[
+          linkBarTheme.linkInput,
+          linkError ? { borderWidth: 1, borderColor: '#ef4444' } : undefined,
+        ]}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
@@ -459,6 +602,7 @@ const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
         preferredPlacement={preferredPlacement}
         onShowTooltip={onShowTooltip}
         onHideTooltip={onHideTooltip}
+        onTooltipHoverStart={onTooltipHoverStart}
         onPress={submit}
         style={linkBarTheme.doneButton}
         accessibilityLabel="Insert link"
@@ -476,6 +620,9 @@ export interface LekhaToolbarProps {
   preferredTooltipPlacement: 'above' | 'below';
   onShowTooltip: (payload: LekhaTooltipPayload) => void;
   onHideTooltip: (id?: string) => void;
+  onTooltipHoverStart?: (id: string) => void;
+  toolbarPosition?: ToolbarPosition;
+  testIDPrefix?: string;
   hidden?: boolean;
 }
 
@@ -486,6 +633,9 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   preferredTooltipPlacement,
   onShowTooltip,
   onHideTooltip,
+  onTooltipHoverStart,
+  toolbarPosition = 'top',
+  testIDPrefix = 'lekha',
   hidden = false,
 }) => {
   const editorState = useBridgeState(editor);
@@ -493,8 +643,32 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   const [toolbarContext, setToolbarContext] = useState<ToolbarContext>(ToolbarContext.Main);
   const closeLinkTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closeLinkOnBlur = useRef(false);
+  const webScrollRef = useRef<any>(null);
 
   useEffect(() => () => clearTimeout(closeLinkTimer.current), []);
+
+  // Enable horizontal mouse-wheel scrolling on Web toolbar
+  useEffect(() => {
+    if (Platform.OS !== 'web' || hidden || toolbarContext === ToolbarContext.Link) {
+      return;
+    }
+    const scrollComp = webScrollRef.current;
+    const node: HTMLElement | null =
+      scrollComp?.getScrollableNode?.() ??
+      (scrollComp && typeof scrollComp.addEventListener === 'function' ? scrollComp : null);
+    if (!node || typeof node.addEventListener !== 'function') return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && node.scrollWidth > node.clientWidth) {
+        e.preventDefault();
+        node.scrollLeft += e.deltaY;
+      }
+    };
+    node.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', handleWheel);
+    };
+  }, [hidden, toolbarContext]);
 
   const linkSelection = useRef(editorState.selection);
   const { selection, isFocused } = editorState;
@@ -514,8 +688,10 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
     return () => clearTimeout(timer);
   }, [isKeyboardUp, toolbarContext]);
 
+  // Gate useKeyboardAccessory strictly to bottom toolbars so top toolbars never distort overlap math
+  const isBottomToolbar = toolbarPosition === 'bottom';
   const accessory = useKeyboardAccessory(
-    !hidden && toolbarContext !== ToolbarContext.Link
+    !hidden && isBottomToolbar && toolbarContext !== ToolbarContext.Link
   );
 
   const args: ArgsToolbarCB = useMemo(
@@ -570,6 +746,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           preferredPlacement={preferredTooltipPlacement}
           onShowTooltip={onShowTooltip}
           onHideTooltip={onHideTooltip}
+          onTooltipHoverStart={onTooltipHoverStart}
         />
       </View>
     );
@@ -579,6 +756,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
     return (
       <View style={styles.webToolbarBar}>
         <ScrollView
+          ref={webScrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="always"
@@ -595,6 +773,8 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
               preferredPlacement={preferredTooltipPlacement}
               onShowTooltip={onShowTooltip}
               onHideTooltip={onHideTooltip}
+              onTooltipHoverStart={onTooltipHoverStart}
+              testIDPrefix={testIDPrefix}
             />
           ))}
         </ScrollView>
@@ -615,6 +795,8 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           preferredPlacement={preferredTooltipPlacement}
           onShowTooltip={onShowTooltip}
           onHideTooltip={onHideTooltip}
+          onTooltipHoverStart={onTooltipHoverStart}
+          testIDPrefix={testIDPrefix}
         />
       )}
       extraData={editor.theme}
@@ -623,7 +805,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
       onScrollBeginDrag={() => onHideTooltip()}
-      onLayout={accessory.onLayout}
+      onLayout={isBottomToolbar ? accessory.onLayout : undefined}
     />
   );
 };

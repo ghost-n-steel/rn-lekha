@@ -35,10 +35,16 @@
   },
   "homepage": "https://github.com/ghost-n-steel/rn-lekha#readme",
   "peerDependencies": {
+    "@10play/react-native-web-webview": ">=0.0.3",
     "@10play/tentap-editor": "^1.1.0",
     "react": ">=18.0.0",
     "react-native": ">=0.70.0",
     "react-native-webview": ">=11.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@10play/react-native-web-webview": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@10play/tentap-editor": "^1.1.0",

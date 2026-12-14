@@ -1,6 +1,16 @@
 import React from 'react';
 import { type ImageSourcePropType } from 'react-native';
 import { type ArgsToolbarCB, type EditorBridge } from '@10play/tentap-editor';
+import type { ToolbarPosition } from './types';
+/**
+ * Validates and normalizes external URLs for links, bookmarks, YouTube embeds, and OPEN_URL.
+ * Allows http:, https:, mailto:, tel: (unless allowMailtoTel is false), and normalizes bare
+ * domains (e.g. "example.com" -> "https://example.com"). Blocks javascript:, vbscript:, data:, etc.
+ */
+export declare function sanitizeExternalUrl(rawUrl: unknown, options?: {
+    allowMailtoTel?: boolean;
+    defaultProtocol?: 'http' | 'https';
+}): string | null;
 export interface TooltipRect {
     x: number;
     y: number;
@@ -30,6 +40,7 @@ export declare const LekhaTooltipOverlay: React.FC<{
     tooltip: LekhaTooltipPayload | null;
     rootRect: TooltipRect | null;
     isDark: boolean;
+    testIDPrefix?: string;
 }>;
 interface TooltipButtonProps {
     id: string;
@@ -39,6 +50,7 @@ interface TooltipButtonProps {
     preferredPlacement: 'above' | 'below';
     onShowTooltip: (payload: LekhaTooltipPayload) => void;
     onHideTooltip: (id?: string) => void;
+    onTooltipHoverStart?: (id: string) => void;
     onPress: () => void;
     disabled?: boolean;
     active?: boolean;
@@ -55,6 +67,9 @@ export interface LekhaToolbarProps {
     preferredTooltipPlacement: 'above' | 'below';
     onShowTooltip: (payload: LekhaTooltipPayload) => void;
     onHideTooltip: (id?: string) => void;
+    onTooltipHoverStart?: (id: string) => void;
+    toolbarPosition?: ToolbarPosition;
+    testIDPrefix?: string;
     hidden?: boolean;
 }
 export declare const LekhaToolbar: React.FC<LekhaToolbarProps>;
