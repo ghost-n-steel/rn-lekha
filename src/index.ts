@@ -1,9 +1,25 @@
 export { LekhaEditor } from './LekhaEditor';
+export { sanitizeExternalUrl } from './LekhaToolbar';
+export {
+  saveLekhaDoc,
+  loadLekhaDoc,
+  loadLekhaDocAsync,
+  flushLekhaDoc,
+  clearLekhaDoc,
+  subscribeLekhaSync,
+  broadcastLekhaPresence,
+  createLekhaSenderId,
+  isLekhaKeyDirty,
+  type SaveLekhaDocOptions,
+  type SubscribeLekhaSyncOptions,
+  type BroadcastLekhaPresenceOptions,
+} from './storage';
 export {
   getLekhaThemeCss,
   DEFAULT_MENTIONS,
   DEFAULT_WIKILINKS,
   CODE_LANGUAGES,
+  type LekhaThemeCssOptions,
 } from './lekhaTheme';
 export {
   EXPORT_FORMAT_META,
@@ -45,4 +61,10 @@ export type {
   SlashItem,
   ThemeMode,
   ToolbarPosition,
+  LekhaContentPadding,
+  LekhaUser,
+  LekhaCollaborator,
+  LekhaStorageAdapter,
+  LekhaStoredDocument,
+  LekhaSyncEvent,
 } from './types';

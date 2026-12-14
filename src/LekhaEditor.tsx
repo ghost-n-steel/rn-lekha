@@ -10,7 +10,7 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
+  Image,
   Linking,
   Modal,
   Platform,
@@ -22,6 +22,8 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
+  type ViewStyle,
 } from 'react-native';
 import {
   EditorKeyboardAvoidingView,
@@ -49,15 +51,26 @@ import {
   parseImportedDocumentAsync,
 } from './serializers';
 import {
+  broadcastLekhaPresence,
+  createLekhaSenderId,
+  flushLekhaDoc,
+  loadLekhaDoc,
+  loadLekhaDocAsync,
+  saveLekhaDoc,
+  subscribeLekhaSync,
+} from './storage';
+import {
   LekhaToolbar,
   LekhaTooltipOverlay,
   measureElementRect,
+  sanitizeExternalUrl,
   type LekhaToolbarItem,
   type LekhaTooltipPayload,
   type TooltipRect,
 } from './LekhaToolbar';
 import type {
   EditorStats,
+  LekhaCollaborator,
   LekhaDocumentFormat,
   LekhaEditorProps,
   LekhaEditorRef,
@@ -76,6 +89,19 @@ const ICON_MENTION = require('./assets/icons/mention.png');
 const ICON_WIKILINK = require('./assets/icons/wikilink.png');
 
 const ALL_EXPORT_FORMATS: LekhaDocumentFormat[] = ['pdf', 'json', 'markdown', 'html', 'text'];
+const RPC_SAFETY_TIMEOUT_MS = 4000;
+const PRESENCE_STALE_MS = 35000;
+const TENTAP_CONTROLLER_SYMBOL = Symbol.for('@10play/tentap-editor/controller');
+
+const COLLABORATOR_PALETTE = [
+  '#6366f1',
+  '#ec4899',
+  '#10b981',
+  '#f59e0b',
+  '#06b6d4',
+  '#8b5cf6',
+  '#ef4444',
+];
 
 const EXPORT_OPTION_DESCRIPTIONS: Record<LekhaDocumentFormat, string> = {
   pdf: 'Multi-page formatted PDF (.pdf)',
@@ -84,6 +110,47 @@ const EXPORT_OPTION_DESCRIPTIONS: Record<LekhaDocumentFormat, string> = {
   html: 'Standalone styled web page (.html)',
   text: 'Clean unformatted plain text (.txt)',
 };
+
+function getCollaboratorColor(id: string, explicitColor?: string): string {
+  if (explicitColor) return explicitColor;
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  }
+  return COLLABORATOR_PALETTE[Math.abs(hash) % COLLABORATOR_PALETTE.length];
+}
+
+function getInitials(name: string): string {
+  const parts = (name || '?').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function withRpcTimeout<T>(promise: Promise<T>, timeoutMs: number = RPC_SAFETY_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Editor RPC timed out'));
+    }, timeoutMs);
+    promise.then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 function inferFormatFromFilename(filename?: string): LekhaImportFormat | 'auto' {
   if (!filename) return 'auto';
@@ -226,31 +293,71 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       placeholder,
       mentions = DEFAULT_MENTIONS,
       wikiLinks = DEFAULT_WIKILINKS,
-      showStatsBar = true,
+      showStatsBar,
       showExportImport = true,
       headerLeft,
       documentTitle,
       exportFormats = ALL_EXPORT_FORMATS,
       autofocus = false,
       toolbarPosition = 'top',
+      editable,
+      readOnly = false,
+      persistKey = null,
+      storageAdapter,
+      enableMultiTabSync,
+      user,
+      collaborators,
+      onPresenceChange,
+      testID = 'lekha',
+      containerStyle,
+      editorStyle,
+      backgroundColor,
+      contentPadding,
+      minHeight,
+      dynamicHeight = false,
+      customCss,
       onChange,
       onHtmlChange,
+      onJsonChange,
       onStatsChange,
       onExport,
       onImport,
       onImportRequest,
       onMentionPress,
       onWikiLinkPress,
+      onOpenUrl,
     },
     ref
   ) => {
     const isMobile = Platform.OS !== 'web';
+    const testIDPrefix = testID || 'lekha';
+    const effectiveShowStatsBar = showStatsBar ?? !dynamicHeight;
+    const effectiveMultiTabSync = enableMultiTabSync ?? Boolean(persistKey);
+
+    const [imperativeEditable, setImperativeEditable] = useState<boolean | undefined>(undefined);
+    useEffect(() => {
+      setImperativeEditable(undefined);
+    }, [editable, readOnly]);
+    const isEditable = !readOnly && (imperativeEditable ?? editable ?? true);
+
     const availableExportFormats = useMemo(
       () => (exportFormats.length > 0 ? exportFormats : ALL_EXPORT_FORMATS),
       [exportFormats]
     );
 
-    const bgColor = isDark ? '#09090b' : '#ffffff';
+    const windowDims = useWindowDimensions();
+    const flattenedEditorStyle = useMemo(
+      () => (StyleSheet.flatten(editorStyle) as ViewStyle | undefined) || undefined,
+      [editorStyle]
+    );
+    const defaultSurfaceBg = isDark ? '#09090b' : '#ffffff';
+    const bgColor = backgroundColor ?? defaultSurfaceBg;
+    const editorSurfaceBg =
+      backgroundColor ??
+      (typeof flattenedEditorStyle?.backgroundColor === 'string'
+        ? flattenedEditorStyle.backgroundColor
+        : undefined) ??
+      defaultSurfaceBg;
     const cardBg = isDark ? '#18181b' : '#ffffff';
     const surfaceBg = isDark ? '#27272a' : '#f8fafc';
     const textColor = isDark ? '#f4f4f5' : '#09090b';
@@ -261,23 +368,48 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     // Root measurement & directional tooltip state (Web hover)
     const rootViewRef = useRef<any>(null);
     const webImportInputRef = useRef<any>(null);
+    const hoveredTooltipIdRef = useRef<string | null>(null);
     const [activeTooltip, setActiveTooltip] = useState<LekhaTooltipPayload | null>(null);
     const [rootRect, setRootRect] = useState<TooltipRect | null>(null);
 
+    const handleTooltipHoverStart = useCallback((id: string) => {
+      hoveredTooltipIdRef.current = id;
+    }, []);
+
     const handleShowTooltip = useCallback((payload: LekhaTooltipPayload) => {
       if (Platform.OS !== 'web') return;
+      if (hoveredTooltipIdRef.current !== null && hoveredTooltipIdRef.current !== payload.id) {
+        return;
+      }
+      hoveredTooltipIdRef.current = payload.id;
       measureElementRect(rootViewRef.current).then((measuredRoot) => {
+        if (hoveredTooltipIdRef.current !== payload.id) return;
         if (measuredRoot) setRootRect(measuredRoot);
         setActiveTooltip(payload);
       });
     }, []);
 
     const handleHideTooltip = useCallback((id?: string) => {
+      if (!id || hoveredTooltipIdRef.current === id) {
+        hoveredTooltipIdRef.current = null;
+      }
       setActiveTooltip((prev) => {
         if (!prev) return null;
         if (!id || prev.id === id) return null;
         return prev;
       });
+    }, []);
+
+    useEffect(() => {
+      if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      const clearTooltips = () => {
+        hoveredTooltipIdRef.current = null;
+        setActiveTooltip(null);
+      };
+      window.addEventListener('blur', clearTooltips);
+      return () => {
+        window.removeEventListener('blur', clearTooltips);
+      };
     }, []);
 
     // Compact single-row formatting toolbar theme (shared across Web & Mobile)
@@ -329,13 +461,28 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             tintColor: isDark ? '#52525b' : '#cbd5e1',
           },
         },
+        webview: {
+          ...base.webview,
+          backgroundColor: editorSurfaceBg,
+        },
+        webviewContainer: {
+          ...base.webviewContainer,
+          backgroundColor: editorSurfaceBg,
+        },
       };
-    }, [isDark]);
+    }, [editorSurfaceBg, isDark]);
 
     // Live word & character metrics (shown in bottom-right floating badge)
     const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
     const statsRef = useRef<EditorStats>(stats);
     statsRef.current = stats;
+
+    // CodeBlock active state (synced from EDITOR_STATS / bridge state)
+    const [isCodeBlockActive, setIsCodeBlockActive] = useState(false);
+
+    // Multi-tab collaborator presence state
+    const [tabCollaborators, setTabCollaborators] = useState<Record<string, LekhaCollaborator>>({});
+    const instanceSenderIdRef = useRef<string>(createLekhaSenderId());
 
     // Header action transient feedback states
     const [copySuccess, setCopySuccess] = useState(false);
@@ -360,10 +507,12 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const [videoModalVisible, setVideoModalVisible] = useState(false);
     const [videoUrl, setVideoUrl] = useState('');
     const [videoTitle, setVideoTitle] = useState('');
+    const [videoError, setVideoError] = useState<string | null>(null);
 
     const [bookmarkModalVisible, setBookmarkModalVisible] = useState(false);
     const [bookmarkUrl, setBookmarkUrl] = useState('');
     const [bookmarkTitle, setBookmarkTitle] = useState('');
+    const [bookmarkError, setBookmarkError] = useState<string | null>(null);
 
     const [mobileImportModalVisible, setMobileImportModalVisible] = useState(false);
     const [mobileImportInput, setMobileImportInput] = useState('');
@@ -386,11 +535,21 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const highlightedExportIdxRef = useRef(highlightedExportIdx);
     highlightedExportIdxRef.current = highlightedExportIdx;
 
-    // Refs to prevent stale closures and suppress spurious initial onHtmlChange
+    // Refs to prevent stale closures (especially WebView onMessage on Web) & echo loops
     const hasUserEditedRef = useRef(false);
+    const suppressedChangeCountRef = useRef(0);
+    const suppressedChangeUntilRef = useRef(0);
     const lastHtmlRef = useRef(initialContent);
+    const lastCanonicalContentRef = useRef<string>(
+      typeof initialContent === 'string' ? initialContent : JSON.stringify(initialContent)
+    );
+    const lastJsonHashRef = useRef<string>('');
+    const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const onChangeRef = useRef(onChange);
     const onHtmlChangeRef = useRef(onHtmlChange);
+    const onJsonChangeRef = useRef(onJsonChange);
+    const onStatsChangeRef = useRef(onStatsChange);
     const onExportRef = useRef(onExport);
     const onImportRef = useRef(onImport);
     const onImportRequestRef = useRef(onImportRequest);
@@ -398,9 +557,20 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const isDarkRef = useRef(isDark);
     const mentionsRef = useRef(mentions);
     const wikiLinksRef = useRef(wikiLinks);
+    const onMentionPressRef = useRef(onMentionPress);
+    const onWikiLinkPressRef = useRef(onWikiLinkPress);
+    const onOpenUrlRef = useRef(onOpenUrl);
+    const onPresenceChangeRef = useRef(onPresenceChange);
+    const isEditableRef = useRef(isEditable);
+    const persistKeyRef = useRef(persistKey);
+    const storageAdapterRef = useRef(storageAdapter);
+    const effectiveMultiTabSyncRef = useRef(effectiveMultiTabSync);
+    const userRef = useRef(user);
 
     onChangeRef.current = onChange;
     onHtmlChangeRef.current = onHtmlChange;
+    onJsonChangeRef.current = onJsonChange;
+    onStatsChangeRef.current = onStatsChange;
     onExportRef.current = onExport;
     onImportRef.current = onImport;
     onImportRequestRef.current = onImportRequest;
@@ -408,39 +578,151 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     isDarkRef.current = isDark;
     mentionsRef.current = mentions;
     wikiLinksRef.current = wikiLinks;
+    onMentionPressRef.current = onMentionPress;
+    onWikiLinkPressRef.current = onWikiLinkPress;
+    onOpenUrlRef.current = onOpenUrl;
+    onPresenceChangeRef.current = onPresenceChange;
+    isEditableRef.current = isEditable;
+    persistKeyRef.current = persistKey;
+    storageAdapterRef.current = storageAdapter;
+    effectiveMultiTabSyncRef.current = effectiveMultiTabSync;
+    userRef.current = user;
 
-    const handleBridgeChange = useCallback(() => {
-      hasUserEditedRef.current = true;
-      onChangeRef.current?.();
+    useEffect(() => {
+      return () => {
+        if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+      };
     }, []);
 
-    // Initialize editor bridge with custom bundled TipTap runtime
+    const emitLocalPresence = useCallback((isTyping: boolean, cursorOffset?: number) => {
+      const key = persistKeyRef.current;
+      const activeUser = userRef.current;
+      if (!key || !activeUser || !effectiveMultiTabSyncRef.current) return;
+      broadcastLekhaPresence(
+        key,
+        {
+          user: activeUser,
+          isTyping,
+          cursorOffset,
+          updatedAt: Date.now(),
+        },
+        { senderId: instanceSenderIdRef.current }
+      );
+    }, []);
+
+    const handleBridgeChange = useCallback(() => {
+      suppressedChangeCountRef.current = 0;
+      suppressedChangeUntilRef.current = 0;
+      hasUserEditedRef.current = true;
+      onChangeRef.current?.();
+      if (persistKeyRef.current && userRef.current && effectiveMultiTabSyncRef.current) {
+        emitLocalPresence(true);
+        if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = setTimeout(() => {
+          emitLocalPresence(false);
+        }, 1400);
+      }
+    }, [emitLocalPresence]);
+
+    // Initialize editor bridge with custom bundled TipTap runtime & RPC safety timeout
     const editor: EditorBridge = useEditorBridge({
       customSource: editorHtml,
       autofocus,
+      dynamicHeight,
+      editable: isEditable,
+      rpcTimeoutMs: RPC_SAFETY_TIMEOUT_MS,
+      mergeStyles: true,
       avoidIosKeyboard: true,
-      scrollBottomOffset: 24,
+      scrollBottomOffset: dynamicHeight ? 0 : 24,
       theme: theme as any,
       initialContent,
       onChange: handleBridgeChange,
     } as any);
+
+    const bridgeController = (editor as any)?.[TENTAP_CONTROLLER_SYMBOL] as
+      | { editorId?: string }
+      | undefined;
+    const bridgeEditorIdRef = useRef<string | undefined>(bridgeController?.editorId);
+    bridgeEditorIdRef.current = bridgeController?.editorId;
+
+    const refreshStats = useCallback(() => {
+      editor.injectJS?.(`
+        (function() {
+          try {
+            if (typeof window.tiptapEmitStats === 'function') {
+              window.tiptapEmitStats();
+            }
+          } catch (_) {}
+        })();
+        true;
+      `);
+    }, [editor]);
 
     const html = useEditorContent(editor, {
       type: 'html',
       debounceInterval: 150,
     });
 
+    const jsonDoc = useEditorContent(editor, {
+      type: 'json',
+      debounceInterval: 150,
+    });
+
     useEffect(() => {
-      if (hasUserEditedRef.current && html !== undefined && html !== lastHtmlRef.current) {
+      if (html === undefined) return;
+      const inSuppressionWindow =
+        suppressedChangeCountRef.current > 0 || Date.now() < suppressedChangeUntilRef.current;
+
+      if (inSuppressionWindow) {
         lastHtmlRef.current = html;
+        lastCanonicalContentRef.current = html;
+        if (suppressedChangeCountRef.current > 0) {
+          suppressedChangeCountRef.current -= 1;
+        }
+        return;
+      }
+
+      if (hasUserEditedRef.current && html !== lastHtmlRef.current) {
+        lastHtmlRef.current = html;
+        lastCanonicalContentRef.current = html;
         onHtmlChangeRef.current?.(html);
+        if (persistKeyRef.current) {
+          saveLekhaDoc(persistKeyRef.current, html, {
+            format: 'html',
+            adapter: storageAdapterRef.current,
+            senderId: instanceSenderIdRef.current,
+            broadcast: effectiveMultiTabSyncRef.current,
+          });
+        }
       }
     }, [html]);
 
-    // Safe document readers & exporters
+    useEffect(() => {
+      if (!jsonDoc) return;
+      let serialized = '';
+      try {
+        serialized = JSON.stringify(jsonDoc);
+      } catch {
+        return;
+      }
+      const inSuppressionWindow =
+        suppressedChangeCountRef.current > 0 || Date.now() < suppressedChangeUntilRef.current;
+
+      if (inSuppressionWindow) {
+        lastJsonHashRef.current = serialized;
+        return;
+      }
+
+      if (hasUserEditedRef.current && serialized !== lastJsonHashRef.current) {
+        lastJsonHashRef.current = serialized;
+        onJsonChangeRef.current?.(jsonDoc as Record<string, any>);
+      }
+    }, [jsonDoc]);
+
+    // Safe document readers & exporters with RPC timeout guard
     const readCurrentHTML = useCallback(async (): Promise<string> => {
       try {
-        const value = await editor.getHTML();
+        const value = await withRpcTimeout(editor.getHTML(), RPC_SAFETY_TIMEOUT_MS);
         return typeof value === 'string' ? value : lastHtmlRef.current || '<p></p>';
       } catch (_) {
         return lastHtmlRef.current || '<p></p>';
@@ -449,7 +731,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     const readCurrentJSON = useCallback(async (): Promise<Record<string, any>> => {
       try {
-        const value = await editor.getJSON();
+        const value = await withRpcTimeout(editor.getJSON(), RPC_SAFETY_TIMEOUT_MS);
         return (value && typeof value === 'object' ? value : { type: 'doc', content: [] }) as Record<
           string,
           any
@@ -461,7 +743,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     const readCurrentText = useCallback(async (): Promise<string> => {
       try {
-        const value = await editor.getText();
+        const value = await withRpcTimeout(editor.getText(), RPC_SAFETY_TIMEOUT_MS);
         if (typeof value === 'string') return value;
       } catch (_) {}
       const currentHtml = await readCurrentHTML();
@@ -501,14 +783,152 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       (content: string | Record<string, any>, options?: { emitChange?: boolean }) => {
         const emitChange = options?.emitChange ?? true;
         if (emitChange) {
+          suppressedChangeCountRef.current = 0;
+          suppressedChangeUntilRef.current = 0;
           hasUserEditedRef.current = true;
-        } else if (typeof content === 'string') {
-          lastHtmlRef.current = content;
+        } else {
+          suppressedChangeCountRef.current += 2;
+          suppressedChangeUntilRef.current = Date.now() + 500;
+          if (typeof content === 'string') {
+            lastHtmlRef.current = content;
+            lastCanonicalContentRef.current = content;
+          } else if (content && typeof content === 'object') {
+            try {
+              const serialized = JSON.stringify(content);
+              lastJsonHashRef.current = serialized;
+              lastCanonicalContentRef.current = serialized;
+            } catch (_) {}
+          }
         }
         editor.setContent(content as any, { emitUpdate: emitChange });
+        refreshStats();
       },
-      [editor]
+      [editor, refreshStats]
     );
+
+    const applyRemoteContent = useCallback(
+      (content: string | Record<string, any>) => {
+        if (typeof content === 'string') {
+          if (content === lastHtmlRef.current || content === lastCanonicalContentRef.current) {
+            return;
+          }
+        } else if (content && typeof content === 'object') {
+          try {
+            const serialized = JSON.stringify(content);
+            if (serialized === lastJsonHashRef.current || serialized === lastCanonicalContentRef.current) {
+              return;
+            }
+          } catch (_) {}
+        }
+
+        suppressedChangeCountRef.current += 2;
+        suppressedChangeUntilRef.current = Date.now() + 500;
+        if (typeof content === 'string') {
+          lastHtmlRef.current = content;
+          lastCanonicalContentRef.current = content;
+        } else if (content && typeof content === 'object') {
+          try {
+            const serialized = JSON.stringify(content);
+            lastJsonHashRef.current = serialized;
+            lastCanonicalContentRef.current = serialized;
+          } catch (_) {}
+        }
+
+        if (editor.injectJS) {
+          editor.injectJS(`
+            (function() {
+              try {
+                var nextContent = ${JSON.stringify(content)};
+                if (typeof window.tiptapApplyRemoteContent === 'function') {
+                  window.tiptapApplyRemoteContent(nextContent);
+                  return;
+                }
+                if (window.tiptapEditor && !window.tiptapEditor.isDestroyed) {
+                  window.tiptapEditor.commands.setContent(nextContent, { emitUpdate: false });
+                  if (typeof window.tiptapEmitStats === 'function') {
+                    window.tiptapEmitStats();
+                  }
+                }
+              } catch (_) {}
+            })();
+            true;
+          `);
+          return;
+        }
+
+        applySetContent(content, { emitChange: false });
+      },
+      [applySetContent, editor]
+    );
+
+    // Persistence hydration + Multi-tab / In-process sync subscription
+    useEffect(() => {
+      if (!persistKey) return;
+      let cancelled = false;
+
+      const syncLoaded = loadLekhaDoc(persistKey, storageAdapter);
+      if (syncLoaded && syncLoaded.content !== undefined && !hasUserEditedRef.current) {
+        applyRemoteContent(syncLoaded.content);
+      } else {
+        loadLekhaDocAsync(persistKey, storageAdapter).then((asyncLoaded) => {
+          if (cancelled || !asyncLoaded || asyncLoaded.content === undefined) return;
+          if (!hasUserEditedRef.current) {
+            applyRemoteContent(asyncLoaded.content);
+          }
+        });
+      }
+
+      let unsubscribe = () => {};
+      if (effectiveMultiTabSync) {
+        unsubscribe = subscribeLekhaSync(
+          persistKey,
+          (event) => {
+            if (event.type === 'doc') {
+              applyRemoteContent(event.content);
+            } else if (event.type === 'clear') {
+              applyRemoteContent('<p></p>');
+            } else if (event.type === 'presence') {
+              const p = event.presence;
+              if (!p?.user?.id) return;
+              if (userRef.current && p.user.id === userRef.current.id) return;
+              setTabCollaborators((prev) => ({
+                ...prev,
+                [p.user.id]: p,
+              }));
+              onPresenceChangeRef.current?.(p);
+            }
+          },
+          { senderId: instanceSenderIdRef.current }
+        );
+      }
+
+      return () => {
+        cancelled = true;
+        unsubscribe();
+        flushLekhaDoc(persistKey);
+      };
+    }, [applyRemoteContent, effectiveMultiTabSync, persistKey, storageAdapter]);
+
+    // Periodically prune stale tab collaborator presence badges
+    useEffect(() => {
+      if (Object.keys(tabCollaborators).length === 0) return;
+      const interval = setInterval(() => {
+        const now = Date.now();
+        setTabCollaborators((prev) => {
+          let changed = false;
+          const next: Record<string, LekhaCollaborator> = {};
+          for (const [uid, col] of Object.entries(prev)) {
+            if (!col.updatedAt || now - col.updatedAt < PRESENCE_STALE_MS) {
+              next[uid] = col;
+            } else {
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }, 10000);
+      return () => clearInterval(interval);
+    }, [tabCollaborators]);
 
     const performImportDocument = useCallback(
       async (
@@ -531,6 +951,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             hasUserEditedRef.current = true;
           }
           editor.insertContent(payloadForEditor as any);
+          refreshStats();
         } else {
           applySetContent(payloadForEditor, { emitChange });
         }
@@ -545,7 +966,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         onImportRef.current?.(result);
         return result;
       },
-      [applySetContent, editor]
+      [applySetContent, editor, refreshStats]
     );
 
     const copyBtnRef = useRef<any>(null);
@@ -582,6 +1003,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     // Direct 1-click Import handler (Web native file input / Mobile custom picker or paste sheet)
     const handleDirectImportPress = useCallback(async () => {
+      if (!isEditableRef.current) return;
       setActiveTooltip(null);
       if (onImportRequestRef.current) {
         try {
@@ -653,10 +1075,16 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         getMarkdown: async () => htmlToMarkdown(await readCurrentHTML()),
         exportDocument: performExportDocument,
         setContent: applySetContent,
+        applyRemoteContent,
+        setEditable: (nextEditable: boolean) => {
+          setImperativeEditable(nextEditable);
+          editor.setEditable?.(nextEditable);
+        },
         importDocument: performImportDocument,
         insertContent: (content) => {
           hasUserEditedRef.current = true;
           editor.insertContent(content as any);
+          refreshStats();
         },
         clear: (options) => applySetContent('<p></p>', options),
         focus: (pos) => editor.focus(pos ?? null),
@@ -665,6 +1093,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         openImportModal,
       }),
       [
+        applyRemoteContent,
         applySetContent,
         editor,
         openExportModal,
@@ -674,16 +1103,35 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         readCurrentHTML,
         readCurrentJSON,
         readCurrentText,
+        refreshStats,
       ]
     );
 
-    // Inject dynamic theme styling whenever dark mode, platform, or placeholder changes
+    // Inject dynamic theme styling immediately whenever dark mode, surface styling, padding, or placeholder changes
     const applyTheme = useCallback(() => {
-      const css = getLekhaThemeCss(isDark, isMobile, placeholder);
+      const css = getLekhaThemeCss(isDark, {
+        isMobile,
+        placeholder,
+        backgroundColor: editorSurfaceBg,
+        contentPadding,
+        minHeight,
+        dynamicHeight,
+        customCss,
+      });
       if (editor.injectCSS) {
         editor.injectCSS(css, 'rn-lekha-theme-css');
       }
-    }, [isDark, isMobile, placeholder, editor]);
+    }, [
+      isDark,
+      isMobile,
+      placeholder,
+      editorSurfaceBg,
+      contentPadding,
+      minHeight,
+      dynamicHeight,
+      customCss,
+      editor,
+    ]);
 
     // Sync custom mentions & wikiLinks suggestions to the inline menu runtime
     const applySuggestions = useCallback(() => {
@@ -695,88 +1143,114 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       `);
     }, [editor, mentions, wikiLinks]);
 
+    const applyThemeRef = useRef(applyTheme);
+    const applySuggestionsRef = useRef(applySuggestions);
+    applyThemeRef.current = applyTheme;
+    applySuggestionsRef.current = applySuggestions;
+
+    // Apply theme & suggestions immediately (no 150ms flash)
     useEffect(() => {
-      const timer = setTimeout(() => {
-        applyTheme();
-        applySuggestions();
-      }, 150);
-      return () => clearTimeout(timer);
+      applyTheme();
+      applySuggestions();
     }, [applyTheme, applySuggestions]);
 
-    // Central processor for messages from TipTap web runtime
-    const processEditorData = useCallback(
-      (data: any) => {
-        if (!data || !data.type) return;
+    // Central processor for messages from TipTap web runtime (always reads fresh refs)
+    const processEditorData = useCallback((data: any) => {
+      if (!data || !data.type) return;
+      const payload =
+        data.payload && typeof data.payload === 'object' && !Array.isArray(data.payload)
+          ? data.payload
+          : data;
 
-        if (data.type === 'EDITOR_READY') {
-          applyTheme();
-          applySuggestions();
-        } else if (data.type === 'EDITOR_STATS') {
-          const nextStats: EditorStats = {
-            words: data.words || 0,
-            chars: data.chars || 0,
-          };
-          setStats(nextStats);
-          onStatsChange?.(nextStats);
-        } else if (data.type === 'OPEN_BOOKMARK_MODAL') {
-          setBookmarkModalVisible(true);
-        } else if (data.type === 'OPEN_YOUTUBE_MODAL') {
-          setVideoModalVisible(true);
-        } else if (data.type === 'WIKILINK_CLICK') {
-          if (onWikiLinkPress) {
-            onWikiLinkPress({ title: data.title, pageId: data.pageId });
-          } else {
-            Alert.alert('Internal Note', `Linked page: ${data.title}`);
-          }
-        } else if (data.type === 'MENTION_CLICK') {
-          if (onMentionPress) {
-            onMentionPress({ id: data.id, label: data.label });
-          } else {
-            Alert.alert('Member Mention', `@${data.label || data.id}`);
-          }
-        } else if (data.type === 'OPEN_URL' && data.url) {
-          if (Platform.OS === 'web' && typeof window !== 'undefined') {
-            window.open(data.url, '_blank', 'noopener,noreferrer');
-          } else {
-            Linking.openURL(data.url).catch(() => {});
-          }
-        }
-      },
-      [applySuggestions, applyTheme, onMentionPress, onStatsChange, onWikiLinkPress]
-    );
-
-    const handleWebViewMessage = (event: any) => {
-      try {
-        const data =
-          typeof event.nativeEvent?.data === 'string'
-            ? JSON.parse(event.nativeEvent.data)
-            : event.nativeEvent?.data;
-        processEditorData(data);
-      } catch (_) {}
-    };
-
-    useEffect(() => {
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const handleWebMsg = (e: MessageEvent) => {
-          try {
-            const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-            processEditorData(data);
-          } catch (_) {}
+      if (data.type === 'EDITOR_READY') {
+        applyThemeRef.current();
+        applySuggestionsRef.current();
+      } else if (data.type === 'EDITOR_STATS') {
+        const nextStats: EditorStats = {
+          words: payload.words || 0,
+          chars: payload.chars || 0,
         };
-        window.addEventListener('message', handleWebMsg);
-        return () => window.removeEventListener('message', handleWebMsg);
+        setStats(nextStats);
+        if (typeof payload.isCodeBlockActive === 'boolean') {
+          setIsCodeBlockActive(payload.isCodeBlockActive);
+        }
+        onStatsChangeRef.current?.(nextStats);
+      } else if (data.type === 'OPEN_BOOKMARK_MODAL') {
+        if (!isEditableRef.current) return;
+        setBookmarkError(null);
+        setBookmarkModalVisible(true);
+      } else if (data.type === 'OPEN_YOUTUBE_MODAL') {
+        if (!isEditableRef.current) return;
+        setVideoError(null);
+        setVideoModalVisible(true);
+      } else if (data.type === 'WIKILINK_CLICK') {
+        const title = payload.title ?? data.title;
+        const pageId = payload.pageId ?? data.pageId;
+        if (onWikiLinkPressRef.current) {
+          onWikiLinkPressRef.current({ title, pageId });
+        } else {
+          Alert.alert('Internal Note', `Linked page: ${title}`);
+        }
+      } else if (data.type === 'MENTION_CLICK') {
+        const id = payload.id ?? data.id;
+        const label = payload.label ?? data.label;
+        if (onMentionPressRef.current) {
+          onMentionPressRef.current({ id, label });
+        } else {
+          Alert.alert('Member Mention', `@${label || id}`);
+        }
+      } else if (data.type === 'OPEN_URL') {
+        const rawUrl = payload.url ?? data.url;
+        if (!rawUrl) return;
+        const safeUrl = sanitizeExternalUrl(rawUrl, { allowMailtoTel: true });
+        if (!safeUrl) return;
+        if (onOpenUrlRef.current) {
+          onOpenUrlRef.current(safeUrl);
+        } else if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.open(safeUrl, '_blank', 'noopener,noreferrer');
+        } else {
+          Linking.openURL(safeUrl).catch(() => {});
+        }
       }
-    }, [processEditorData]);
+    }, []);
 
-    const handleCloseYoutubeModal = () => {
+    const processEditorDataRef = useRef(processEditorData);
+    processEditorDataRef.current = processEditorData;
+
+    // Stable callback so @10play/react-native-web-webview's [] useEffect never holds a stale closure,
+    // plus strict JSON envelope & editorId isolation for multi-instance safety.
+    const handleWebViewMessage = useCallback((event: any) => {
+      try {
+        const raw = event?.nativeEvent?.data;
+        if (typeof raw !== 'string') return;
+        const data = JSON.parse(raw);
+        if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.type !== 'string') {
+          return;
+        }
+        const expectedEditorId = bridgeEditorIdRef.current;
+        if (expectedEditorId) {
+          const matchesEditorId = data.editorId === expectedEditorId;
+          const matchesBridgeId =
+            data.editorId === undefined && data.bridgeId === expectedEditorId;
+          if (!matchesEditorId && !matchesBridgeId) return;
+        }
+        processEditorDataRef.current(data);
+      } catch (_) {}
+    }, []);
+
+    const handleCloseYoutubeModal = useCallback(() => {
       setVideoUrl('');
       setVideoTitle('');
+      setVideoError(null);
       setVideoModalVisible(false);
-    };
+    }, []);
 
-    const handleInsertYoutube = () => {
-      const cleanUrl = videoUrl.trim();
-      if (!cleanUrl) return;
+    const handleInsertYoutube = useCallback(() => {
+      const cleanUrl = sanitizeExternalUrl(videoUrl.trim(), { allowMailtoTel: false });
+      if (!cleanUrl) {
+        setVideoError('Enter a valid http:// or https:// YouTube URL.');
+        return;
+      }
       const cleanTitle = videoTitle.trim();
       editor.injectJS?.(`
         if (window.tiptapInsertYoutube) {
@@ -785,7 +1259,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         true;
       `);
       handleCloseYoutubeModal();
-    };
+    }, [editor, handleCloseYoutubeModal, videoTitle, videoUrl]);
 
     const handleInsertCodeBlock = useCallback(
       (lang: string = 'typescript') => {
@@ -820,23 +1294,31 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       `);
     }, [editor]);
 
-    const handleCloseBookmarkModal = () => {
+    const handleCloseBookmarkModal = useCallback(() => {
       setBookmarkUrl('');
       setBookmarkTitle('');
+      setBookmarkError(null);
       setBookmarkModalVisible(false);
-    };
+    }, []);
 
-    const handleInsertBookmark = () => {
-      const url = bookmarkUrl.trim() || 'https://linear.app';
-      const title = bookmarkTitle.trim() || url;
+    const handleInsertBookmark = useCallback(() => {
+      const raw = bookmarkUrl.trim();
+      const safeUrl = raw
+        ? sanitizeExternalUrl(raw, { allowMailtoTel: false })
+        : 'https://linear.app';
+      if (!safeUrl) {
+        setBookmarkError('Enter a valid http:// or https:// URL.');
+        return;
+      }
+      const title = bookmarkTitle.trim() || safeUrl;
       editor.injectJS?.(`
         if (window.tiptapInsertBookmark) {
-          window.tiptapInsertBookmark(${JSON.stringify(url)}, ${JSON.stringify(title)});
+          window.tiptapInsertBookmark(${JSON.stringify(safeUrl)}, ${JSON.stringify(title)});
         }
         true;
       `);
       handleCloseBookmarkModal();
-    };
+    }, [bookmarkTitle, bookmarkUrl, editor, handleCloseBookmarkModal]);
 
     const handleOpenMentionMenu = useCallback(() => {
       editor.injectJS?.(`
@@ -855,6 +1337,28 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         true;
       `);
     }, [editor]);
+
+    // Escape key dismissal for open input modals on Web
+    useEffect(() => {
+      if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      if (!videoModalVisible && !bookmarkModalVisible && !mobileImportModalVisible) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (videoModalVisible) handleCloseYoutubeModal();
+          else if (bookmarkModalVisible) handleCloseBookmarkModal();
+          else if (mobileImportModalVisible) setMobileImportModalVisible(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [
+      bookmarkModalVisible,
+      handleCloseBookmarkModal,
+      handleCloseYoutubeModal,
+      mobileImportModalVisible,
+      videoModalVisible,
+    ]);
 
     // Header Copy action (copies rich HTML + Markdown to clipboard, or Shares on mobile)
     const handleHeaderCopy = useCallback(async () => {
@@ -975,6 +1479,37 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         }
       });
       return () => cancelAnimationFrame(raf);
+    }, [exportDropdownVisible]);
+
+    // Close Export dropdown on window blur, resize, or outside scroll on Web
+    useEffect(() => {
+      if (!exportDropdownVisible || Platform.OS !== 'web' || typeof window === 'undefined') {
+        return;
+      }
+      const closeDropdown = () => setExportDropdownVisible(false);
+      const handleScroll = (e: Event) => {
+        const cardNode = exportDropdownCardRef.current;
+        const target = e?.target;
+        if (
+          cardNode &&
+          typeof cardNode.contains === 'function' &&
+          target &&
+          typeof Node !== 'undefined' &&
+          target instanceof Node &&
+          cardNode.contains(target)
+        ) {
+          return;
+        }
+        setExportDropdownVisible(false);
+      };
+      window.addEventListener('blur', closeDropdown);
+      window.addEventListener('resize', closeDropdown);
+      window.addEventListener('scroll', handleScroll, true);
+      return () => {
+        window.removeEventListener('blur', closeDropdown);
+        window.removeEventListener('resize', closeDropdown);
+        window.removeEventListener('scroll', handleScroll, true);
+      };
     }, [exportDropdownVisible]);
 
     // Scroll highlighted dropdown option cleanly into view ONLY on keyboard navigation
@@ -1224,7 +1759,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           description: 'Switch between H1, H2, and H3 headings',
           shortcut: 'Aa',
           onPress: ({ setToolbarContext }) => () => setToolbarContext(ToolbarContext.Heading),
-          active: () => false,
+          active: ({ editorState }) => Boolean(editorState.headingLevel),
           disabled: ({ editorState }) => !editorState.canToggleHeading,
           image: () => Images.Aa,
         },
@@ -1296,7 +1831,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           description: 'Insert syntax-highlighted code snippet',
           shortcut: '```',
           onPress: () => () => handleInsertCodeBlock('typescript'),
-          active: () => false,
+          active: ({ editorState }) =>
+            Boolean((editorState as any).isCodeBlockActive) || isCodeBlockActive,
           disabled: () => false,
           image: () => ICON_CODEBLOCK,
         },
@@ -1325,7 +1861,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           label: 'Web Bookmark',
           description: 'Embed a visual link preview card',
           shortcut: '/bookmark',
-          onPress: () => () => setBookmarkModalVisible(true),
+          onPress: () => () => {
+            setBookmarkError(null);
+            setBookmarkModalVisible(true);
+          },
           active: () => false,
           disabled: () => false,
           image: () => ICON_BOOKMARK,
@@ -1335,7 +1874,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           label: 'YouTube Video',
           description: 'Embed a playable YouTube video card',
           shortcut: '/youtube',
-          onPress: () => () => setVideoModalVisible(true),
+          onPress: () => () => {
+            setVideoError(null);
+            setVideoModalVisible(true);
+          },
           active: () => false,
           disabled: () => false,
           image: () => ICON_YOUTUBE,
@@ -1362,11 +1904,12 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         },
       ],
       [
-        handleInsertCodeBlock,
         handleInsertCallout,
+        handleInsertCodeBlock,
         handleInsertToggle,
         handleOpenMentionMenu,
         handleOpenWikiLinkMenu,
+        isCodeBlockActive,
       ]
     );
 
@@ -1380,8 +1923,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       description: string
     ) => {
       if (Platform.OS !== 'web') return;
+      hoveredTooltipIdRef.current = id;
       measureElementRect(refNode).then((rect) => {
-        if (!rect) return;
+        if (!rect || hoveredTooltipIdRef.current !== id) return;
         handleShowTooltip({
           id,
           title,
@@ -1392,41 +1936,61 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       });
     };
 
-    const renderToolbar = (placement: 'top' | 'bottom') => (
-      <View
-        testID="lekha-toolbar"
-        style={[
-          styles.toolbarRow,
-          placement === 'top'
-            ? {
-                backgroundColor: cardBg,
-                borderTopWidth: 0,
-                borderBottomWidth: 1,
-                borderBottomColor: borderColor,
-              }
-            : {
-                backgroundColor: cardBg,
-                borderTopWidth: 1,
-                borderTopColor: borderColor,
-              },
-        ]}
-      >
-        <LekhaToolbar
-          editor={editor}
-          items={lekhaToolbarItems}
-          headingItems={lekhaHeadingItems}
-          preferredTooltipPlacement={toolbarPreferredPlacement}
-          onShowTooltip={handleShowTooltip}
-          onHideTooltip={handleHideTooltip}
-          hidden={false}
-        />
-      </View>
-    );
+    const renderToolbar = (placement: 'top' | 'bottom') => {
+      if (!isEditable) return null;
+      return (
+        <View
+          testID={`${testIDPrefix}-toolbar`}
+          style={[
+            styles.toolbarRow,
+            placement === 'top'
+              ? {
+                  backgroundColor: cardBg,
+                  borderTopWidth: 0,
+                  borderBottomWidth: 1,
+                  borderBottomColor: borderColor,
+                }
+              : {
+                  backgroundColor: cardBg,
+                  borderTopWidth: 1,
+                  borderTopColor: borderColor,
+                },
+          ]}
+        >
+          <LekhaToolbar
+            editor={editor}
+            items={lekhaToolbarItems}
+            headingItems={lekhaHeadingItems}
+            preferredTooltipPlacement={toolbarPreferredPlacement}
+            onShowTooltip={handleShowTooltip}
+            onHideTooltip={handleHideTooltip}
+            onTooltipHoverStart={handleTooltipHoverStart}
+            toolbarPosition={placement}
+            testIDPrefix={testIDPrefix}
+            hidden={false}
+          />
+        </View>
+      );
+    };
+
+    // Merge external collaborators prop with multi-tab presence peers
+    const mergedCollaborators = useMemo<LekhaCollaborator[]>(() => {
+      const byId = new Map<string, LekhaCollaborator>();
+      for (const peer of Object.values(tabCollaborators)) {
+        if (peer?.user?.id) byId.set(peer.user.id, peer);
+      }
+      if (Array.isArray(collaborators)) {
+        for (const col of collaborators) {
+          if (col?.user?.id) byId.set(col.user.id, col);
+        }
+      }
+      return Array.from(byId.values());
+    }, [collaborators, tabCollaborators]);
 
     const showTopHeaderRow = Boolean(headerLeft) || showExportImport || Boolean(headerStatusMsg);
+    const showPresenceBar = mergedCollaborators.length > 0;
 
     // Compute anchored dropdown coordinates inside window bounds
-    const windowDims = Dimensions.get('window');
     const winW =
       Platform.OS === 'web' && typeof window !== 'undefined'
         ? window.innerWidth
@@ -1442,25 +2006,55 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       ? exportTriggerRect.y + exportTriggerRect.height + 6
       : 48;
     const dropdownTop =
-      anchorTop + dropdownMaxHeight > winH - 12 && exportTriggerRect && exportTriggerRect.y > dropdownMaxHeight + 12
+      anchorTop + dropdownMaxHeight > winH - 12 &&
+      exportTriggerRect &&
+      exportTriggerRect.y > dropdownMaxHeight + 12
         ? Math.max(8, exportTriggerRect.y - dropdownMaxHeight - 6)
         : Math.max(8, Math.min(anchorTop, winH - dropdownMaxHeight - 12));
     const dropdownRight = exportTriggerRect
-      ? Math.max(8, Math.min(winW - (exportTriggerRect.x + exportTriggerRect.width), winW - dropdownWidth - 8))
+      ? Math.max(
+          8,
+          Math.min(winW - (exportTriggerRect.x + exportTriggerRect.width), winW - dropdownWidth - 8)
+        )
       : 10;
 
+    const visibleCollaborators = mergedCollaborators.slice(0, 5);
+    const overflowCollaborators = Math.max(0, mergedCollaborators.length - visibleCollaborators.length);
+
     return (
-      <View ref={rootViewRef} style={[styles.container, { backgroundColor: bgColor }]}>
+      <View
+        ref={rootViewRef}
+        testID={testIDPrefix}
+        style={[
+          dynamicHeight ? styles.containerDynamic : styles.container,
+          { backgroundColor: bgColor },
+          containerStyle,
+        ]}
+      >
         {showTopHeaderRow && (
           <View
-            testID="lekha-header-bar"
+            testID={`${testIDPrefix}-header-bar`}
             style={[styles.headerBar, { backgroundColor: cardBg, borderBottomColor: borderColor }]}
           >
             <View style={styles.headerLeftSlot}>
               {headerLeft}
+              {!isEditable ? (
+                <View
+                  testID={`${testIDPrefix}-readonly-badge`}
+                  style={[
+                    styles.readOnlyBadge,
+                    {
+                      borderColor,
+                      backgroundColor: surfaceBg,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.readOnlyBadgeText, { color: subtextColor }]}>Read only</Text>
+                </View>
+              ) : null}
               {headerStatusMsg ? (
                 <Text
-                  testID="lekha-header-status"
+                  testID={`${testIDPrefix}-header-status`}
                   style={[styles.headerStatusChip, { color: isDark ? '#34d399' : '#059669' }]}
                   numberOfLines={1}
                 >
@@ -1474,7 +2068,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 {/* Copy Document Button */}
                 <TouchableOpacity
                   ref={copyBtnRef}
-                  testID="lekha-copy-btn"
+                  testID={`${testIDPrefix}-copy-btn`}
                   style={[
                     styles.headerActionBtn,
                     {
@@ -1518,79 +2112,80 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                   </Text>
                 </TouchableOpacity>
 
-                {/* Direct Import Button (Computer file dialog on Web, native/paste sheet on Mobile) */}
-                {Platform.OS === 'web' && !onImportRequest ? (
-                  <View
-                    ref={importBtnRef}
-                    testID="lekha-import-btn"
-                    style={[
-                      styles.headerActionBtn,
-                      styles.chooseFileWebBtn,
-                      { borderColor, backgroundColor: surfaceBg },
-                    ]}
-                    accessibilityLabel="Import document"
-                    {...({
-                      onMouseEnter: () =>
-                        showHeaderTooltip(
-                          'hdr-import',
-                          importBtnRef.current,
-                          'Import Document',
-                          'Open a file from your computer — supports DOCX (.docx), Markdown (.md), TipTap JSON, HTML & Plain Text with auto-detection.'
-                        ),
-                      onMouseLeave: () => handleHideTooltip('hdr-import'),
-                    } as any)}
-                  >
-                    <Text style={[styles.headerActionText, { color: textColor }]}>Import</Text>
-                    {React.createElement('input' as any, {
-                      ref: webImportInputRef,
-                      'data-testid': 'lekha-import-file-input',
-                      type: 'file',
-                      accept:
-                        '.docx,.md,.markdown,.html,.htm,.json,.lekha,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain',
-                      onChange: (e: any) => {
-                        handleHideTooltip('hdr-import');
-                        handleWebFileInputChange(e);
-                      },
-                      onMouseEnter: () =>
-                        showHeaderTooltip(
-                          'hdr-import',
-                          importBtnRef.current,
-                          'Import Document',
-                          'Open a file from your computer — supports DOCX (.docx), Markdown (.md), TipTap JSON, HTML & Plain Text with auto-detection.'
-                        ),
-                      onMouseLeave: () => handleHideTooltip('hdr-import'),
-                      'aria-label': 'Import file from device',
-                      style: {
-                        position: 'absolute',
-                        top: 0,
-                        right: 0,
-                        bottom: 0,
-                        left: 0,
-                        width: '100%',
-                        height: '100%',
-                        opacity: 0,
-                        cursor: 'pointer',
-                        zIndex: 2,
-                      },
-                    })}
-                  </View>
-                ) : (
-                  <TouchableOpacity
-                    ref={importBtnRef}
-                    testID="lekha-import-btn"
-                    style={[styles.headerActionBtn, { borderColor, backgroundColor: surfaceBg }]}
-                    onPress={handleDirectImportPress}
-                    activeOpacity={0.7}
-                    accessibilityLabel="Import document"
-                  >
-                    <Text style={[styles.headerActionText, { color: textColor }]}>Import</Text>
-                  </TouchableOpacity>
-                )}
+                {/* Direct Import Button (hidden in read-only mode) */}
+                {isEditable &&
+                  (Platform.OS === 'web' && !onImportRequest ? (
+                    <View
+                      ref={importBtnRef}
+                      testID={`${testIDPrefix}-import-btn`}
+                      style={[
+                        styles.headerActionBtn,
+                        styles.chooseFileWebBtn,
+                        { borderColor, backgroundColor: surfaceBg },
+                      ]}
+                      accessibilityLabel="Import document"
+                      {...({
+                        onMouseEnter: () =>
+                          showHeaderTooltip(
+                            'hdr-import',
+                            importBtnRef.current,
+                            'Import Document',
+                            'Open a file from your computer — supports DOCX (.docx), Markdown (.md), TipTap JSON, HTML & Plain Text with auto-detection.'
+                          ),
+                        onMouseLeave: () => handleHideTooltip('hdr-import'),
+                      } as any)}
+                    >
+                      <Text style={[styles.headerActionText, { color: textColor }]}>Import</Text>
+                      {React.createElement('input' as any, {
+                        ref: webImportInputRef,
+                        'data-testid': `${testIDPrefix}-import-file-input`,
+                        type: 'file',
+                        accept:
+                          '.docx,.md,.markdown,.html,.htm,.json,.lekha,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain',
+                        onChange: (e: any) => {
+                          handleHideTooltip('hdr-import');
+                          handleWebFileInputChange(e);
+                        },
+                        onMouseEnter: () =>
+                          showHeaderTooltip(
+                            'hdr-import',
+                            importBtnRef.current,
+                            'Import Document',
+                            'Open a file from your computer — supports DOCX (.docx), Markdown (.md), TipTap JSON, HTML & Plain Text with auto-detection.'
+                          ),
+                        onMouseLeave: () => handleHideTooltip('hdr-import'),
+                        'aria-label': 'Import file from device',
+                        style: {
+                          position: 'absolute',
+                          top: 0,
+                          right: 0,
+                          bottom: 0,
+                          left: 0,
+                          width: '100%',
+                          height: '100%',
+                          opacity: 0,
+                          cursor: 'pointer',
+                          zIndex: 2,
+                        },
+                      })}
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      ref={importBtnRef}
+                      testID={`${testIDPrefix}-import-btn`}
+                      style={[styles.headerActionBtn, { borderColor, backgroundColor: surfaceBg }]}
+                      onPress={handleDirectImportPress}
+                      activeOpacity={0.7}
+                      accessibilityLabel="Import document"
+                    >
+                      <Text style={[styles.headerActionText, { color: textColor }]}>Import</Text>
+                    </TouchableOpacity>
+                  ))}
 
                 {/* Anchored Keyboard-Navigable Export Dropdown Trigger */}
                 <TouchableOpacity
                   ref={exportBtnRef}
-                  testID="lekha-export-btn"
+                  testID={`${testIDPrefix}-export-btn`}
                   style={[
                     styles.headerActionBtn,
                     {
@@ -1639,21 +2234,95 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           </View>
         )}
 
-        <EditorKeyboardAvoidingView style={styles.keyboardAvoiding}>
-          {toolbarPosition === 'top' && renderToolbar('top')}
+        {/* Compact Collaborator Presence Bar (Web & Mobile) */}
+        {showPresenceBar && (
+          <View
+            testID={`${testIDPrefix}-presence-bar`}
+            style={[
+              styles.presenceBar,
+              {
+                backgroundColor: isDark ? '#121215' : '#f8fafc',
+                borderBottomColor: borderColor,
+              },
+            ]}
+          >
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.presenceList}
+            >
+              {visibleCollaborators.map((col) => {
+                const badgeColor = getCollaboratorColor(col.user.id, col.user.color);
+                const safeAvatarUrl = col.user.avatarUrl
+                  ? sanitizeExternalUrl(col.user.avatarUrl, { allowMailtoTel: false })
+                  : null;
+                return (
+                  <View
+                    key={col.user.id}
+                    testID={`${testIDPrefix}-presence-pill-${col.user.id}`}
+                    style={[
+                      styles.presencePill,
+                      {
+                        backgroundColor: cardBg,
+                        borderColor: col.isTyping ? badgeColor : borderColor,
+                      },
+                    ]}
+                  >
+                    {safeAvatarUrl ? (
+                      <Image source={{ uri: safeAvatarUrl }} style={styles.presenceAvatarImg} />
+                    ) : (
+                      <View style={[styles.presenceAvatar, { backgroundColor: badgeColor }]}>
+                        <Text style={styles.presenceAvatarText}>{getInitials(col.user.name)}</Text>
+                      </View>
+                    )}
+                    <View style={[styles.presenceDot, { backgroundColor: badgeColor }]} />
+                    <Text style={[styles.presenceName, { color: textColor }]} numberOfLines={1}>
+                      {col.user.name}
+                    </Text>
+                    {col.isTyping ? (
+                      <Text style={[styles.presenceTyping, { color: badgeColor }]}>typing…</Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {overflowCollaborators > 0 && (
+                <View style={[styles.presencePill, { backgroundColor: cardBg, borderColor }]}>
+                  <Text style={[styles.presenceName, { color: subtextColor }]}>
+                    +{overflowCollaborators}
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        )}
 
-          <View style={styles.editorContainer}>
+        <EditorKeyboardAvoidingView
+          style={dynamicHeight ? styles.keyboardAvoidingDynamic : styles.keyboardAvoiding}
+        >
+          {toolbarPosition === 'top' && isEditable && renderToolbar('top')}
+
+          <View
+            style={[
+              dynamicHeight ? styles.editorContainerDynamic : styles.editorContainer,
+              { backgroundColor: editorSurfaceBg },
+              editorStyle,
+            ]}
+          >
             <RichText
               editor={editor}
-              style={[styles.richText, { backgroundColor: bgColor }]}
+              style={[!dynamicHeight && styles.richText, { backgroundColor: editorSurfaceBg }]}
+              containerStyle={{ backgroundColor: editorSurfaceBg }}
               onMessage={handleWebViewMessage}
               exclusivelyUseCustomOnMessage={false}
+              {...(Platform.OS === 'web' && editorSurfaceBg === 'transparent'
+                ? ({ allowTransparency: 'true' } as any)
+                : {})}
             />
 
-            {/* Floating Bottom-Right Word & Character Counter (stays anchored at bottom-right while scrolling) */}
-            {showStatsBar && (
+            {/* Floating Bottom-Right Word & Character Counter */}
+            {effectiveShowStatsBar && (
               <View
-                testID="lekha-stats-bar"
+                testID={`${testIDPrefix}-stats-bar`}
                 pointerEvents="none"
                 style={[
                   styles.statsFloatingBadge,
@@ -1672,13 +2341,18 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             )}
           </View>
 
-          {toolbarPosition === 'bottom' && renderToolbar('bottom')}
+          {toolbarPosition === 'bottom' && isEditable && renderToolbar('bottom')}
         </EditorKeyboardAvoidingView>
 
         {/* Directional Web Hover Tooltip Overlay */}
-        <LekhaTooltipOverlay tooltip={activeTooltip} rootRect={rootRect} isDark={isDark} />
+        <LekhaTooltipOverlay
+          tooltip={activeTooltip}
+          rootRect={rootRect}
+          isDark={isDark}
+          testIDPrefix={testIDPrefix}
+        />
 
-        {/* Anchored Keyboard-Navigable Export Dropdown (No Auto-detect) */}
+        {/* Anchored Keyboard-Navigable Export Dropdown */}
         <Modal
           visible={exportDropdownVisible}
           transparent
@@ -1687,13 +2361,13 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         >
           <View style={styles.dropdownOverlayRoot} pointerEvents="box-none">
             <Pressable
-              testID="lekha-export-backdrop"
+              testID={`${testIDPrefix}-export-backdrop`}
               style={StyleSheet.absoluteFill}
               onPress={() => setExportDropdownVisible(false)}
             />
             <View
               ref={exportDropdownCardRef}
-              testID="lekha-export-dropdown"
+              testID={`${testIDPrefix}-export-dropdown`}
               style={[
                 styles.exportDropdownCard,
                 {
@@ -1714,13 +2388,13 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 <ModalCloseButton
                   onPress={() => setExportDropdownVisible(false)}
                   isDark={isDark}
-                  testID="lekha-export-close-btn"
+                  testID={`${testIDPrefix}-export-close-btn`}
                 />
               </View>
 
               <ScrollView
                 ref={exportScrollRef}
-                testID="lekha-export-scroll"
+                testID={`${testIDPrefix}-export-scroll`}
                 style={styles.exportDropdownList}
                 contentContainerStyle={styles.exportDropdownListContent}
                 onScroll={(e) => {
@@ -1741,7 +2415,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                       ref={(el: any) => {
                         exportRowRefs.current[idx] = el;
                       }}
-                      testID={`lekha-export-option-${fmt}`}
+                      testID={`${testIDPrefix}-export-option-${fmt}`}
                       onLayout={(e) => {
                         exportRowLayoutsRef.current[idx] = {
                           y: e.nativeEvent.layout.y,
@@ -1834,7 +2508,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
               </ScrollView>
 
               {exportErrorMsg ? (
-                <Text testID="lekha-export-error" style={[styles.dropdownErrorText, { color: '#ef4444' }]}>
+                <Text testID={`${testIDPrefix}-export-error`} style={[styles.dropdownErrorText, { color: '#ef4444' }]}>
                   {exportErrorMsg}
                 </Text>
               ) : null}
@@ -1850,7 +2524,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           </View>
         </Modal>
 
-        {/* Mobile Quick Import Sheet (when custom picker prop is omitted on iOS/Android) */}
+        {/* Mobile Quick Import Sheet */}
         <Modal
           visible={mobileImportModalVisible}
           transparent
@@ -1858,6 +2532,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           onRequestClose={() => setMobileImportModalVisible(false)}
         >
           <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setMobileImportModalVisible(false)}
+            />
             <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
               <View style={styles.inputModalHeader}>
                 <View style={{ flex: 1 }}>
@@ -1871,7 +2549,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 <ModalCloseButton
                   onPress={() => setMobileImportModalVisible(false)}
                   isDark={isDark}
-                  testID="lekha-mobile-import-close-btn"
+                  testID={`${testIDPrefix}-mobile-import-close-btn`}
                 />
               </View>
               <TextInput
@@ -1921,6 +2599,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           onRequestClose={handleCloseYoutubeModal}
         >
           <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={handleCloseYoutubeModal}
+            />
             <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
               <View style={styles.inputModalHeader}>
                 <Text style={[styles.inputModalTitle, { color: textColor }]}>
@@ -1929,18 +2611,28 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 <ModalCloseButton
                   onPress={handleCloseYoutubeModal}
                   isDark={isDark}
-                  testID="lekha-youtube-close-btn"
+                  testID={`${testIDPrefix}-youtube-close-btn`}
                 />
               </View>
               <TextInput
                 style={[
                   styles.modalTextInput,
-                  { backgroundColor: surfaceBg, color: textColor, borderColor },
+                  {
+                    backgroundColor: surfaceBg,
+                    color: textColor,
+                    borderColor: videoError ? '#ef4444' : borderColor,
+                  },
                 ]}
                 placeholder="https://www.youtube.com/watch?v=..."
                 placeholderTextColor={subtextColor}
                 value={videoUrl}
-                onChangeText={setVideoUrl}
+                onChangeText={(txt) => {
+                  setVideoUrl(txt);
+                  if (videoError) setVideoError(null);
+                }}
+                onSubmitEditing={handleInsertYoutube}
+                returnKeyType="done"
+                autoFocus
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -1953,7 +2645,14 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 placeholderTextColor={subtextColor}
                 value={videoTitle}
                 onChangeText={setVideoTitle}
+                onSubmitEditing={handleInsertYoutube}
+                returnKeyType="done"
               />
+              {videoError ? (
+                <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
+                  {videoError}
+                </Text>
+              ) : null}
               <View style={styles.modalButtonRow}>
                 <TouchableOpacity
                   style={[styles.modalButton, { borderColor }]}
@@ -1980,6 +2679,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           onRequestClose={handleCloseBookmarkModal}
         >
           <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={handleCloseBookmarkModal}
+            />
             <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
               <View style={styles.inputModalHeader}>
                 <Text style={[styles.inputModalTitle, { color: textColor }]}>
@@ -1988,18 +2691,28 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 <ModalCloseButton
                   onPress={handleCloseBookmarkModal}
                   isDark={isDark}
-                  testID="lekha-bookmark-close-btn"
+                  testID={`${testIDPrefix}-bookmark-close-btn`}
                 />
               </View>
               <TextInput
                 style={[
                   styles.modalTextInput,
-                  { backgroundColor: surfaceBg, color: textColor, borderColor },
+                  {
+                    backgroundColor: surfaceBg,
+                    color: textColor,
+                    borderColor: bookmarkError ? '#ef4444' : borderColor,
+                  },
                 ]}
                 placeholder="https://example.com"
                 placeholderTextColor={subtextColor}
                 value={bookmarkUrl}
-                onChangeText={setBookmarkUrl}
+                onChangeText={(txt) => {
+                  setBookmarkUrl(txt);
+                  if (bookmarkError) setBookmarkError(null);
+                }}
+                onSubmitEditing={handleInsertBookmark}
+                returnKeyType="done"
+                autoFocus
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -2012,7 +2725,14 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 placeholderTextColor={subtextColor}
                 value={bookmarkTitle}
                 onChangeText={setBookmarkTitle}
+                onSubmitEditing={handleInsertBookmark}
+                returnKeyType="done"
               />
+              {bookmarkError ? (
+                <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
+                  {bookmarkError}
+                </Text>
+              ) : null}
               <View style={styles.modalButtonRow}>
                 <TouchableOpacity
                   style={[styles.modalButton, { borderColor }]}
@@ -2042,8 +2762,17 @@ const styles = StyleSheet.create({
     flex: 1,
     position: 'relative',
   },
+  containerDynamic: {
+    flexGrow: 0,
+    flexShrink: 1,
+    position: 'relative',
+  },
   keyboardAvoiding: {
     flex: 1,
+  },
+  keyboardAvoidingDynamic: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   headerBar: {
     flexDirection: 'row',
@@ -2061,6 +2790,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minWidth: 0,
+  },
+  readOnlyBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  readOnlyBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   headerStatusChip: {
     fontSize: 11,
@@ -2087,8 +2826,64 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
   },
+  presenceBar: {
+    borderBottomWidth: 1,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
+  presenceList: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  presencePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  presenceAvatar: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presenceAvatarImg: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+  },
+  presenceAvatarText: {
+    color: '#ffffff',
+    fontSize: 8.5,
+    fontWeight: '800',
+  },
+  presenceDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  presenceName: {
+    fontSize: 11,
+    fontWeight: '600',
+    maxWidth: 96,
+  },
+  presenceTyping: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
   editorContainer: {
     flex: 1,
+    minHeight: 0,
+    position: 'relative',
+  },
+  editorContainerDynamic: {
+    flexGrow: 0,
+    flexShrink: 1,
     minHeight: 0,
     position: 'relative',
   },

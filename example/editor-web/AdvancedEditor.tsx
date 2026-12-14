@@ -1,28 +1,145 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { EditorContent, useTenTap, TenTapStartKit } from '@10play/tentap-editor';
+import {
+  EditorContent,
+  Selection,
+  TenTapStartKit,
+  TextSelection,
+  sendMessage,
+  useTenTap,
+} from '@10play/tentap-editor';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { CharacterCount } from '@tiptap/extension-character-count';
 import Mention from '@tiptap/extension-mention';
 import { all, createLowlight } from 'lowlight';
-import { Node, mergeAttributes } from '@tiptap/core';
+import { Node, createDocument, mergeAttributes } from '@tiptap/core';
 import { detectSmartClipboardContent } from './smartPaste';
 
 // 1. Initialize lowlight with all syntax languages
 const lowlight = createLowlight(all);
 
-// Helper: Post message cleanly to React Native WebView or Parent Web Window
-const postEditorMessage = (data: any) => {
-  const json = JSON.stringify(data);
-  if ((window as any).ReactNativeWebView?.postMessage) {
-    (window as any).ReactNativeWebView.postMessage(json);
-  } else if (window.parent && window.parent !== window) {
-    window.parent.postMessage(json, '*');
+// Helper: Post message strictly through TenTap's bridge channel (automatically scoped to editorId)
+const sendBridgeEvent = (type: string, payload?: Record<string, any>) => {
+  try {
+    sendMessage({ type, ...(payload !== undefined ? { payload } : {}) } as any);
+  } catch (_) {}
+};
+
+// Strict Security Helpers: YouTube 11-char ID & http/https URL validation
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
+
+export const sanitizeYoutubeVideoId = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return YOUTUBE_VIDEO_ID_RE.test(trimmed) ? trimmed : '';
+};
+
+export const sanitizeHttpUrl = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(CONTROL_CHARS_RE, '').trim();
+  if (!cleaned) return '';
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
   }
 };
 
-// Shared Helper: Reliable ✕ delete handler for BOTH Mobile (touch) and Desktop Web (mouse)
+export const extractYoutubeVideoId = (rawUrl: unknown): string => {
+  const safeUrl = sanitizeHttpUrl(rawUrl);
+  if (!safeUrl) return '';
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return sanitizeYoutubeVideoId(seg);
+    }
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
+      if (parsed.pathname === '/watch') {
+        return sanitizeYoutubeVideoId(parsed.searchParams.get('v'));
+      }
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        (parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live' || parts[0] === 'v')
+      ) {
+        return sanitizeYoutubeVideoId(parts[1]);
+      }
+    }
+    return '';
+  } catch {
+    return '';
+  }
+};
+
+const syncEditableButton = (btn: HTMLButtonElement, editable: boolean) => {
+  btn.disabled = !editable;
+  btn.style.display = editable ? '' : 'none';
+  btn.setAttribute('aria-hidden', editable ? 'false' : 'true');
+};
+
+const insertBlocksOutsideCodeBlock = (
+  editor: any,
+  nodes: any[],
+  options: { focusCodeBlock?: boolean } = {}
+): boolean => {
+  if (!editor || !editor.isEditable) return false;
+  const { state } = editor;
+  const { $from } = state.selection;
+  let codeBlockDepth = -1;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name === 'codeBlock') {
+      codeBlockDepth = d;
+      break;
+    }
+  }
+  if (codeBlockDepth === -1) {
+    return false;
+  }
+
+  const insertPos = $from.after(codeBlockDepth);
+  return editor
+    .chain()
+    .focus()
+    .command(({ tr, state: curState, dispatch }: any) => {
+      const created = nodes
+        .map((json) => curState.schema.nodeFromJSON(json))
+        .filter(Boolean);
+      if (created.length === 0) return false;
+
+      if (dispatch) {
+        tr.insert(insertPos, created);
+        const first = created[0];
+        let targetPos = insertPos + 1;
+        if (options.focusCodeBlock && first?.type?.name === 'codeBlock') {
+          targetPos = insertPos + 1;
+        } else if (first && (first.type.name === 'callout' || first.type.name === 'toggle')) {
+          targetPos = insertPos + 2;
+        } else if (first) {
+          targetPos = insertPos + first.nodeSize + 1;
+        }
+        const clamped = Math.max(0, Math.min(targetPos, tr.doc.content.size));
+        tr.setSelection(TextSelection.near(tr.doc.resolve(clamped)));
+        tr.scrollIntoView();
+      }
+      return true;
+    })
+    .run();
+};
+
+// Shared Helper: Reliable ✕ delete handler for BOTH Mobile (touch) and Desktop Web (mouse), guarded by editor.isEditable
 const attachRemoveHandler = (
-  btn: HTMLElement,
+  btn: HTMLButtonElement,
   editor: any,
   getPos: (() => number | undefined) | boolean,
   fallbackNode: any
@@ -38,6 +155,8 @@ const attachRemoveHandler = (
     e.preventDefault();
     e.stopPropagation();
 
+    if (!editor?.isEditable) return;
+
     const now = Date.now();
     if (now - lastRemovedAt < 350) return;
     lastRemovedAt = now;
@@ -51,7 +170,9 @@ const attachRemoveHandler = (
         editor.view.dispatch(tr);
         setTimeout(() => {
           try {
-            editor.commands.focus();
+            if (editor.isEditable) {
+              editor.commands.focus();
+            }
           } catch (_) {}
         }, 10);
       }
@@ -118,6 +239,10 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
 
       select.addEventListener('change', (e) => {
         e.stopPropagation();
+        if (!editor.isEditable) {
+          select.value = currentNode.attrs.language || 'typescript';
+          return;
+        }
         const nextLang = select.value;
         code.className = `language-${nextLang}`;
         if (typeof getPos === 'function') {
@@ -139,6 +264,7 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
               const insideBlock = from >= startPos && to <= endPos;
               setTimeout(() => {
                 try {
+                  if (!editor.isEditable) return;
                   if (insideBlock) {
                     editor.commands.focus();
                   } else {
@@ -152,6 +278,7 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
       });
 
       pre.addEventListener('click', (e) => {
+        if (!editor.isEditable) return;
         if (e.target === pre && typeof getPos === 'function') {
           const pos = getPos();
           if (typeof pos === 'number') {
@@ -195,6 +322,17 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
       removeBtn.title = 'Remove code block';
       attachRemoveHandler(removeBtn, editor, getPos, currentNode);
 
+      const syncEditable = () => {
+        const editable = Boolean(editor?.isEditable);
+        select.disabled = !editable;
+        select.style.pointerEvents = editable ? '' : 'none';
+        select.setAttribute('aria-disabled', editable ? 'false' : 'true');
+        syncEditableButton(removeBtn, editable);
+      };
+      syncEditable();
+      editor.on('update', syncEditable);
+      editor.on('transaction', syncEditable);
+
       right.appendChild(copyBtn);
       right.appendChild(removeBtn);
 
@@ -217,7 +355,12 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
           const lang = updatedNode.attrs.language || 'typescript';
           select.value = lang;
           code.className = `language-${lang}`;
+          syncEditable();
           return true;
+        },
+        destroy() {
+          editor.off('update', syncEditable);
+          editor.off('transaction', syncEditable);
         },
       };
     };
@@ -242,17 +385,25 @@ export const CustomYouTube = Node.create({
     return [
       {
         tag: 'div.youtube-preview-card',
-        getAttrs: (element) => ({
-          src: (element as HTMLElement).getAttribute('data-src') || '',
-          videoId: (element as HTMLElement).getAttribute('data-video-id') || '',
-          title: (element as HTMLElement).getAttribute('data-title') || 'YouTube Video',
-        }),
+        getAttrs: (element) => {
+          const el = element as HTMLElement;
+          const src = sanitizeHttpUrl(el.getAttribute('data-src'));
+          const videoId =
+            sanitizeYoutubeVideoId(el.getAttribute('data-video-id')) ||
+            extractYoutubeVideoId(src);
+          return {
+            src,
+            videoId,
+            title: el.getAttribute('data-title') || 'YouTube Video',
+          };
+        },
       },
     ];
   },
   renderHTML({ node, HTMLAttributes }) {
-    const videoId = node.attrs.videoId || '';
-    const src = node.attrs.src || '';
+    const src = sanitizeHttpUrl(node.attrs.src);
+    const videoId =
+      sanitizeYoutubeVideoId(node.attrs.videoId) || extractYoutubeVideoId(src);
     const title = node.attrs.title || 'YouTube Video';
     const thumbUrl = videoId ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` : '';
 
@@ -274,7 +425,7 @@ export const CustomYouTube = Node.create({
       [
         'div',
         { class: 'youtube-thumb-wrapper' },
-        ['img', { class: 'youtube-thumb-img', src: thumbUrl, alt: title, loading: 'lazy' }],
+        ['img', { class: 'youtube-thumb-img', ...(thumbUrl ? { src: thumbUrl } : {}), alt: title, loading: 'lazy' }],
         ['div', { class: 'youtube-play-overlay' }, ['div', { class: 'youtube-play-triangle' }]],
       ],
       [
@@ -291,8 +442,9 @@ export const CustomYouTube = Node.create({
       dom.className = 'youtube-preview-card';
       dom.contentEditable = 'false';
 
-      const videoId = node.attrs.videoId;
-      const src = node.attrs.src;
+      const src = sanitizeHttpUrl(node.attrs.src);
+      const videoId =
+        sanitizeYoutubeVideoId(node.attrs.videoId) || extractYoutubeVideoId(src);
       const title = node.attrs.title || (videoId ? `YouTube Video (${videoId})` : 'YouTube Video');
       const thumbUrl = videoId ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` : '';
 
@@ -310,6 +462,13 @@ export const CustomYouTube = Node.create({
       closeBtn.title = 'Remove video';
       attachRemoveHandler(closeBtn, editor, getPos, node);
 
+      const syncEditable = () => {
+        syncEditableButton(closeBtn, Boolean(editor?.isEditable));
+      };
+      syncEditable();
+      editor.on('update', syncEditable);
+      editor.on('transaction', syncEditable);
+
       header.appendChild(badge);
       header.appendChild(closeBtn);
 
@@ -318,11 +477,18 @@ export const CustomYouTube = Node.create({
 
       const img = document.createElement('img');
       img.className = 'youtube-thumb-img';
-      img.src = thumbUrl;
+      if (thumbUrl) {
+        img.src = thumbUrl;
+      } else {
+        img.style.display = 'none';
+      }
       img.alt = title;
 
       const playOverlay = document.createElement('div');
       playOverlay.className = 'youtube-play-overlay';
+      if (!videoId) {
+        playOverlay.style.display = 'none';
+      }
       const playIcon = document.createElement('div');
       playIcon.className = 'youtube-play-triangle';
       playOverlay.appendChild(playIcon);
@@ -333,10 +499,11 @@ export const CustomYouTube = Node.create({
       thumbWrapper.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!videoId) return;
+        const validId = sanitizeYoutubeVideoId(videoId);
+        if (!validId) return;
         thumbWrapper.innerHTML = '';
         const iframe = document.createElement('iframe');
-        iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0`;
+        iframe.src = `https://www.youtube-nocookie.com/embed/${validId}?autoplay=1&playsinline=1&rel=0`;
         iframe.title = title;
         iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
         iframe.allowFullscreen = true;
@@ -353,12 +520,16 @@ export const CustomYouTube = Node.create({
 
       const urlEl = document.createElement('div');
       urlEl.className = 'youtube-card-url';
-      urlEl.textContent = `🔗 ${src}`;
+      urlEl.textContent = src ? `🔗 ${src}` : 'Invalid YouTube URL';
+      if (!src) {
+        urlEl.style.cursor = 'default';
+      }
       urlEl.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (src) {
-          postEditorMessage({ type: 'OPEN_URL', url: src });
+        const safeSrc = sanitizeHttpUrl(src);
+        if (safeSrc) {
+          sendBridgeEvent('OPEN_URL', { url: safeSrc });
         }
       });
 
@@ -373,12 +544,24 @@ export const CustomYouTube = Node.create({
         dom,
         stopEvent: () => true,
         ignoreMutation: () => true,
+        destroy() {
+          editor.off('update', syncEditable);
+          editor.off('transaction', syncEditable);
+        },
       };
     };
   },
 });
 
 // 4. Custom TipTap Node: Callout with Persistent ✕ Close Button
+const CALLOUT_TYPES = ['info', 'tip', 'warning', 'caution'] as const;
+const CALLOUT_BADGES: Record<string, string> = {
+  info: 'ℹ',
+  tip: '💡',
+  warning: '⚠',
+  caution: '⛔',
+};
+
 export const Callout = Node.create({
   name: 'callout',
   group: 'block',
@@ -400,25 +583,55 @@ export const Callout = Node.create({
     ];
   },
   renderHTML({ node, HTMLAttributes }) {
+    const calloutType = CALLOUT_TYPES.includes(node.attrs.type) ? node.attrs.type : 'info';
     return [
       'div',
       mergeAttributes(HTMLAttributes, {
-        class: `notion-callout ${node.attrs.type}`,
-        'data-type': node.attrs.type,
+        class: `notion-callout ${calloutType}`,
+        'data-type': calloutType,
       }),
-      ['span', { class: 'notion-callout-badge', contenteditable: 'false' }, 'ℹ'],
+      ['span', { class: 'notion-callout-badge', contenteditable: 'false' }, CALLOUT_BADGES[calloutType] || 'ℹ'],
       ['div', { class: 'notion-callout-body' }, 0],
     ];
   },
   addNodeView() {
     return ({ node, editor, getPos }) => {
+      let currentNode = node;
+
       const dom = document.createElement('div');
-      dom.className = `notion-callout ${node.attrs.type || 'info'}`;
+      const initialType = CALLOUT_TYPES.includes(currentNode.attrs.type) ? currentNode.attrs.type : 'info';
+      dom.className = `notion-callout ${initialType}`;
 
       const badge = document.createElement('span');
       badge.className = 'notion-callout-badge';
       badge.contentEditable = 'false';
-      badge.textContent = 'ℹ';
+      badge.textContent = CALLOUT_BADGES[initialType] || 'ℹ';
+
+      badge.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      badge.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!editor?.isEditable) return;
+        if (typeof getPos === 'function') {
+          const pos = getPos();
+          if (typeof pos === 'number') {
+            const liveNode = editor.state.doc.nodeAt(pos);
+            if (liveNode) {
+              const curType = CALLOUT_TYPES.includes(liveNode.attrs.type) ? liveNode.attrs.type : 'info';
+              const nextType =
+                CALLOUT_TYPES[(CALLOUT_TYPES.indexOf(curType as any) + 1) % CALLOUT_TYPES.length];
+              const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+                ...liveNode.attrs,
+                type: nextType,
+              });
+              editor.view.dispatch(tr);
+            }
+          }
+        }
+      });
 
       const body = document.createElement('div');
       body.className = 'notion-callout-body';
@@ -429,7 +642,18 @@ export const Callout = Node.create({
       closeBtn.textContent = '✕';
       closeBtn.title = 'Remove callout';
       closeBtn.contentEditable = 'false';
-      attachRemoveHandler(closeBtn, editor, getPos, node);
+      attachRemoveHandler(closeBtn, editor, getPos, currentNode);
+
+      const syncEditable = () => {
+        const editable = Boolean(editor?.isEditable);
+        syncEditableButton(closeBtn, editable);
+        badge.style.pointerEvents = editable ? '' : 'none';
+        badge.style.cursor = editable ? 'pointer' : 'default';
+        badge.setAttribute('aria-disabled', editable ? 'false' : 'true');
+      };
+      syncEditable();
+      editor.on('update', syncEditable);
+      editor.on('transaction', syncEditable);
 
       dom.appendChild(badge);
       dom.appendChild(body);
@@ -440,7 +664,24 @@ export const Callout = Node.create({
         contentDOM: body,
         stopEvent: (event) => {
           const target = event.target as HTMLElement | null;
-          return Boolean(target && target.closest('.block-close-btn'));
+          return Boolean(
+            target && (target.closest('.block-close-btn') || target.closest('.notion-callout-badge'))
+          );
+        },
+        update(updatedNode) {
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          const nextType = CALLOUT_TYPES.includes(updatedNode.attrs.type)
+            ? updatedNode.attrs.type
+            : 'info';
+          dom.className = `notion-callout ${nextType}`;
+          badge.textContent = CALLOUT_BADGES[nextType] || 'ℹ';
+          syncEditable();
+          return true;
+        },
+        destroy() {
+          editor.off('update', syncEditable);
+          editor.off('transaction', syncEditable);
         },
       };
     };
@@ -465,15 +706,15 @@ export const Bookmark = Node.create({
       {
         tag: 'div.notion-bookmark-container',
         getAttrs: (element) => ({
-          url: (element as HTMLElement).getAttribute('data-url') || '',
+          url: sanitizeHttpUrl((element as HTMLElement).getAttribute('data-url')),
           title: (element as HTMLElement).getAttribute('data-title') || '',
         }),
       },
     ];
   },
   renderHTML({ node, HTMLAttributes }) {
-    const url = node.attrs.url || '';
-    const title = node.attrs.title || url;
+    const url = sanitizeHttpUrl(node.attrs.url);
+    const title = node.attrs.title || url || 'Bookmark';
     return [
       'div',
       mergeAttributes(HTMLAttributes, {
@@ -489,7 +730,7 @@ export const Bookmark = Node.create({
           'div',
           { class: 'notion-bookmark-content' },
           ['div', { class: 'notion-bookmark-title' }, title],
-          ['div', { class: 'notion-bookmark-url' }, `🔗 ${url}`],
+          ['div', { class: 'notion-bookmark-url' }, url ? `🔗 ${url}` : ''],
         ],
         ['div', { class: 'notion-bookmark-thumb' }, 'WEB'],
       ],
@@ -501,17 +742,21 @@ export const Bookmark = Node.create({
       dom.className = 'notion-bookmark-container';
       dom.contentEditable = 'false';
 
-      const url = node.attrs.url || '';
-      const title = node.attrs.title || url;
+      const url = sanitizeHttpUrl(node.attrs.url);
+      const title = node.attrs.title || url || 'Bookmark';
 
       const card = document.createElement('div');
       card.className = 'notion-bookmark';
       card.setAttribute('role', 'link');
+      if (!url) {
+        card.style.cursor = 'default';
+      }
       card.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (url) {
-          postEditorMessage({ type: 'OPEN_URL', url });
+        const safeUrl = sanitizeHttpUrl(url);
+        if (safeUrl) {
+          sendBridgeEvent('OPEN_URL', { url: safeUrl });
         }
       });
 
@@ -524,11 +769,11 @@ export const Bookmark = Node.create({
 
       const descEl = document.createElement('div');
       descEl.className = 'notion-bookmark-desc';
-      descEl.textContent = url;
+      descEl.textContent = url || 'Invalid URL';
 
       const urlEl = document.createElement('div');
       urlEl.className = 'notion-bookmark-url';
-      urlEl.textContent = `🔗 ${url}`;
+      urlEl.textContent = url ? `🔗 ${url}` : 'Invalid URL';
 
       content.appendChild(titleEl);
       content.appendChild(descEl);
@@ -545,6 +790,13 @@ export const Bookmark = Node.create({
       closeBtn.title = 'Remove bookmark';
       attachRemoveHandler(closeBtn, editor, getPos, node);
 
+      const syncEditable = () => {
+        syncEditableButton(closeBtn, Boolean(editor?.isEditable));
+      };
+      syncEditable();
+      editor.on('update', syncEditable);
+      editor.on('transaction', syncEditable);
+
       card.appendChild(content);
       card.appendChild(thumb);
       dom.appendChild(card);
@@ -554,6 +806,10 @@ export const Bookmark = Node.create({
         dom,
         stopEvent: () => true,
         ignoreMutation: () => true,
+        destroy() {
+          editor.off('update', syncEditable);
+          editor.off('transaction', syncEditable);
+        },
       };
     };
   },
@@ -615,6 +871,15 @@ export const Toggle = Node.create({
       closeBtn.title = 'Remove toggle';
       attachRemoveHandler(closeBtn, editor, getPos, node);
 
+      const syncEditable = () => {
+        const editable = Boolean(editor?.isEditable);
+        syncEditableButton(closeBtn, editable);
+        summary.setAttribute('aria-readonly', editable ? 'false' : 'true');
+      };
+      syncEditable();
+      editor.on('update', syncEditable);
+      editor.on('transaction', syncEditable);
+
       summary.appendChild(summaryLeft);
       summary.appendChild(closeBtn);
 
@@ -629,7 +894,21 @@ export const Toggle = Node.create({
         contentDOM: content,
         stopEvent: (event) => {
           const target = event.target as HTMLElement | null;
-          return Boolean(target && target.closest('.block-close-btn'));
+          return Boolean(
+            target && (target.closest('.block-close-btn') || target.closest('.notion-toggle-summary'))
+          );
+        },
+        ignoreMutation: (mutation) => {
+          const target = mutation.target as HTMLElement | null;
+          if (!target) return true;
+          if (mutation.type === 'attributes' && target === dom && mutation.attributeName === 'open') {
+            return true;
+          }
+          return !content.contains(target);
+        },
+        destroy() {
+          editor.off('update', syncEditable);
+          editor.off('transaction', syncEditable);
         },
       };
     };
@@ -861,6 +1140,9 @@ const INITIAL_MENU_STATE: InlinePopupState = {
   lineHeight: 24,
 };
 
+const URL_TOKEN_PREFIX_RE = /^(?:https?:\/\/|ftp:\/\/|mailto:|tel:|file:|www\.)/i;
+const EMAIL_TOKEN_RE = /^[^\s@/:]+@[^\s@/:]+/;
+
 export const AdvancedEditor: React.FC = () => {
   const [menuState, setMenuState] = useState<InlinePopupState>(INITIAL_MENU_STATE);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -979,7 +1261,7 @@ export const AdvancedEditor: React.FC = () => {
         },
         handlePaste: (_view: any, event: ClipboardEvent) => {
           const activeEditor = editorRef.current;
-          if (!activeEditor || !event?.clipboardData) return false;
+          if (!activeEditor || !activeEditor.isEditable || !event?.clipboardData) return false;
           if (activeEditor.isActive('codeBlock')) return false;
 
           const plain = event.clipboardData.getData('text/plain') || '';
@@ -1024,6 +1306,12 @@ export const AdvancedEditor: React.FC = () => {
           return false;
         },
         handleKeyDown: (_view: any, event: KeyboardEvent) => {
+          if (!editorRef.current?.isEditable) {
+            if (menuStateRef.current.open) {
+              closeInlineMenu(false);
+            }
+            return false;
+          }
           if (!menuStateRef.current.open) return false;
           const items = filteredItemsRef.current;
 
@@ -1066,6 +1354,27 @@ export const AdvancedEditor: React.FC = () => {
 
   editorRef.current = editor;
 
+  // Keep documentElement / body dynamic-height class synced reactively with TenTap's wrapper element
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const container = editor.view?.dom?.parentElement;
+    if (!container) return;
+
+    const syncDynamicHeightClass = () => {
+      const enabled = container.classList.contains('dynamic-height');
+      document.documentElement.classList.toggle('dynamic-height', enabled);
+      document.body?.classList.toggle('dynamic-height', enabled);
+    };
+
+    syncDynamicHeightClass();
+    const observer = new MutationObserver(syncDynamicHeightClass);
+    observer.observe(container, { attributes: true, attributeFilter: ['class'] });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [editor]);
+
   // Keep selected item scrolled into view & align side tooltip vertically
   useEffect(() => {
     if (!menuState.open || !menuCardRef.current) {
@@ -1105,22 +1414,153 @@ export const AdvancedEditor: React.FC = () => {
         return true;
       });
 
-    // Helper: Find trigger range via ProseMirror state
-    const getTriggerRange = (triggerChar: string) => {
+    const readBlockSliceBeforeCursor = () => {
       const { state } = editor;
-      const { from } = state.selection;
-      const textBefore = state.doc.textBetween(Math.max(0, from - 30), from, '\n');
-      const idx = textBefore.lastIndexOf(triggerChar);
-      if (idx !== -1 && (idx === 0 || /\s/.test(textBefore[idx - 1]))) {
-        return {
-          from: from - (textBefore.length - idx),
-          to: from,
-        };
-      }
-      return null;
+      const { $from, from } = state.selection;
+      const blockStart = $from.start();
+      const sliceStart = Math.max(blockStart, from - 256);
+      const textBefore = state.doc.textBetween(sliceStart, from, '\n', ' ');
+      return {
+        from,
+        textBefore,
+        startsAtBlock: sliceStart === blockStart,
+      };
     };
 
+    // Helper: Find trigger range via ProseMirror state (block-boundary & URL/email safe)
+    const getTriggerRange = (triggerChar: string) => {
+      if (editor.isActive('codeBlock') || editor.isActive('code') || editor.isActive('link')) {
+        return null;
+      }
+      const { from, textBefore, startsAtBlock } = readBlockSliceBeforeCursor();
+      const lastWsIdx = Math.max(
+        textBefore.lastIndexOf(' '),
+        textBefore.lastIndexOf('\n'),
+        textBefore.lastIndexOf('\t')
+      );
+      const currentToken = textBefore.slice(lastWsIdx + 1);
+      if (URL_TOKEN_PREFIX_RE.test(currentToken) || EMAIL_TOKEN_RE.test(currentToken)) {
+        return null;
+      }
+
+      const idx = textBefore.lastIndexOf(triggerChar);
+      if (idx === -1) return null;
+      const hasBoundary =
+        (idx === 0 && startsAtBlock) ||
+        (idx > 0 &&
+          (triggerChar === '[['
+            ? /[\s(["']/.test(textBefore[idx - 1])
+            : /\s/.test(textBefore[idx - 1])));
+      if (!hasBoundary) return null;
+
+      const query = textBefore.slice(idx + triggerChar.length);
+      if (triggerChar === '[[') {
+        if (query.includes(']]') || query.includes('\n')) return null;
+      } else {
+        if (/[\s/:]/.test(query)) return null;
+        if (triggerChar === '#' && query.includes('#')) return null;
+        if (triggerChar === '@' && query.includes('@')) return null;
+      }
+
+      return {
+        from: from - (textBefore.length - idx),
+        to: from,
+      };
+    };
+
+    const emitEditorStats = () => {
+      if (!editor || editor.isDestroyed) return;
+      const words = editor.storage.characterCount?.words() ?? 0;
+      const chars = editor.storage.characterCount?.characters() ?? 0;
+      const isCodeBlockActive = editor.isActive('codeBlock');
+      sendBridgeEvent('EDITOR_STATS', {
+        words,
+        chars,
+        isCodeBlockActive,
+      });
+    };
+
+    (window as any).tiptapEmitStats = emitEditorStats;
+
+    // Selection-preserving remote content sync (no-op if unchanged, addToHistory: false)
+    const applyRemoteContent = (content: string | Record<string, any>) => {
+      if (!editor || editor.isDestroyed) return false;
+      if (content === undefined || content === null) return false;
+
+      if (typeof content === 'string') {
+        if (content === editor.getHTML()) {
+          return false;
+        }
+      } else if (typeof content === 'object') {
+        try {
+          if (JSON.stringify(content) === JSON.stringify(editor.getJSON())) {
+            return false;
+          }
+        } catch (_) {}
+      }
+
+      const { state } = editor;
+      const prevFrom = state.selection.from;
+      const prevTo = state.selection.to;
+      const hadFocus = editor.isFocused || editor.view.hasFocus();
+
+      let nextDoc: any;
+      try {
+        nextDoc = createDocument(
+          content as any,
+          editor.schema,
+          editor.options.parseOptions,
+          { errorOnInvalidContent: editor.options.enableContentCheck }
+        );
+      } catch (_) {
+        return false;
+      }
+
+      if (!nextDoc || nextDoc.eq(state.doc)) {
+        return false;
+      }
+
+      const tr = state.tr
+        .replaceWith(0, state.doc.content.size, nextDoc.content)
+        .setMeta('addToHistory', false)
+        .setMeta('preventUpdate', true)
+        .setMeta('lekhaRemoteSync', true);
+
+      const maxPos = tr.doc.content.size;
+      const clampedFrom = Math.max(0, Math.min(prevFrom, maxPos));
+      const clampedTo = Math.max(0, Math.min(prevTo, maxPos));
+      try {
+        const sel =
+          clampedFrom === clampedTo
+            ? Selection.near(tr.doc.resolve(clampedFrom))
+            : TextSelection.between(
+                tr.doc.resolve(clampedFrom),
+                tr.doc.resolve(clampedTo)
+              );
+        tr.setSelection(sel);
+      } catch (_) {
+        try {
+          tr.setSelection(Selection.near(tr.doc.resolve(Math.min(1, maxPos))));
+        } catch (_) {}
+      }
+
+      editor.view.dispatch(tr);
+
+      if (hadFocus && !editor.view.hasFocus()) {
+        try {
+          editor.view.focus();
+        } catch (_) {}
+      }
+
+      emitEditorStats();
+      return true;
+    };
+
+    (window as any).tiptapApplyRemoteContent = applyRemoteContent;
+    (window as any).applyRemoteContent = applyRemoteContent;
+
     (window as any).tiptapDeleteTrigger = (triggerChar: string) => {
+      if (!editor.isEditable) return false;
       const range = getTriggerRange(triggerChar);
       if (range) {
         editor.chain().focus().deleteRange(range).run();
@@ -1173,6 +1613,7 @@ export const AdvancedEditor: React.FC = () => {
     };
 
     const openManualInlineMenu = (mode: 'mention' | 'wikilink') => {
+      if (!editor.isEditable) return;
       editor.commands.focus();
       const from = editor.state.selection.from;
       dismissedTriggerRef.current = null;
@@ -1194,6 +1635,10 @@ export const AdvancedEditor: React.FC = () => {
 
     // Helper: Atomic Menu Action execution (guarantees trigger characters & query NEVER stay behind)
     const runMenuAction = (item: InlineMenuItem) => {
+      if (!editor.isEditable) {
+        setMenuState(INITIAL_MENU_STATE);
+        return;
+      }
       const activePopup = menuStateRef.current;
       dismissedTriggerRef.current = null;
       manualMenuLockRef.current = null;
@@ -1245,16 +1690,16 @@ export const AdvancedEditor: React.FC = () => {
       const range = getActiveRange() || getTriggerRange('/');
       if (actionId === 'bookmark') {
         if (range) editor.chain().focus().deleteRange(range).run();
-        postEditorMessage({ type: 'OPEN_BOOKMARK_MODAL' });
+        sendBridgeEvent('OPEN_BOOKMARK_MODAL');
         return;
       }
       if (actionId === 'youtube') {
         if (range) editor.chain().focus().deleteRange(range).run();
-        postEditorMessage({ type: 'OPEN_YOUTUBE_MODAL' });
+        sendBridgeEvent('OPEN_YOUTUBE_MODAL');
         return;
       }
 
-      const chain = editor.chain().focus();
+      const chain = editor.chain().focus() as any;
       if (range) {
         chain.deleteRange(range);
       }
@@ -1284,26 +1729,39 @@ export const AdvancedEditor: React.FC = () => {
         case 'quote':
           chain.toggleBlockquote().run();
           break;
-        case 'code':
-          focusInsertedCodeBlock(
-            chain.insertContent([
-              { type: 'codeBlock', attrs: { language: 'typescript' } },
-              { type: 'paragraph' },
-            ])
-          ).run();
+        case 'code': {
+          if (range) chain.run();
+          const codeNodes = [
+            { type: 'codeBlock', attrs: { language: 'typescript' } },
+            { type: 'paragraph' },
+          ];
+          if (!insertBlocksOutsideCodeBlock(editor, codeNodes, { focusCodeBlock: true })) {
+            focusInsertedCodeBlock(editor.chain().focus().insertContent(codeNodes)).run();
+          }
           break;
-        case 'callout':
-          chain.insertContent([
+        }
+        case 'callout': {
+          if (range) chain.run();
+          const calloutNodes = [
             { type: 'callout', attrs: { type: 'info' }, content: [{ type: 'paragraph' }] },
             { type: 'paragraph' },
-          ]).run();
+          ];
+          if (!insertBlocksOutsideCodeBlock(editor, calloutNodes)) {
+            editor.chain().focus().insertContent(calloutNodes).run();
+          }
           break;
-        case 'toggle':
-          chain.insertContent([
+        }
+        case 'toggle': {
+          if (range) chain.run();
+          const toggleNodes = [
             { type: 'toggle', content: [{ type: 'paragraph' }] },
             { type: 'paragraph' },
-          ]).run();
+          ];
+          if (!insertBlocksOutsideCodeBlock(editor, toggleNodes)) {
+            editor.chain().focus().insertContent(toggleNodes).run();
+          }
           break;
+        }
         default:
           chain.run();
           break;
@@ -1312,110 +1770,109 @@ export const AdvancedEditor: React.FC = () => {
 
     execMenuActionRef.current = runMenuAction;
     (window as any).tiptapExecSlashAction = (actionId: string) => {
+      if (!editor.isEditable) return;
       const found = SLASH_MENU_ITEMS.find((i) => i.id === actionId);
       if (found) runMenuAction(found);
     };
 
-    // Helper: Insert YouTube preview card
+    // Helper: Insert YouTube preview card (with URL/ID validation & codeBlock guard)
     (window as any).tiptapInsertYoutube = (url: string, title?: string) => {
-      let videoId = '';
-      if (url.includes('youtu.be/')) {
-        videoId = url.split('youtu.be/')[1]?.split(/[?&#]/)[0] || '';
-      } else if (url.includes('youtube.com/watch')) {
-        const match = url.match(/[?&]v=([^&#]+)/);
-        videoId = match ? match[1] : '';
-      } else if (url.includes('youtube.com/shorts/')) {
-        videoId = url.split('youtube.com/shorts/')[1]?.split(/[?&#]/)[0] || '';
-      } else if (url.includes('youtube.com/embed/')) {
-        videoId = url.split('youtube.com/embed/')[1]?.split(/[?&#]/)[0] || '';
+      if (!editor.isEditable) return;
+      const safeUrl = sanitizeHttpUrl(url);
+      if (!safeUrl) return;
+      const videoId = extractYoutubeVideoId(safeUrl);
+      const displayTitle =
+        (typeof title === 'string' && title.trim()) ||
+        (videoId ? `YouTube Video • ${videoId}` : 'YouTube Video');
+      const nodes = [
+        {
+          type: 'youtubeCard',
+          attrs: {
+            src: safeUrl,
+            videoId,
+            title: displayTitle,
+          },
+        },
+        { type: 'paragraph' },
+      ];
+      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+        editor.chain().focus().insertContent(nodes).run();
       }
-
-      const displayTitle = title || (videoId ? `YouTube Video • ${videoId}` : 'YouTube Video');
-
-      editor
-        .chain()
-        .focus()
-        .insertContent([
-          {
-            type: 'youtubeCard',
-            attrs: {
-              src: url,
-              videoId,
-              title: displayTitle,
-            },
-          },
-          { type: 'paragraph' },
-        ])
-        .run();
     };
 
-    // Helper: Insert CodeBlock and place cursor directly inside it
+    // Helper: Insert CodeBlock and place cursor directly inside it (exits active codeBlock if needed)
     (window as any).tiptapInsertCodeBlock = (language: string = 'typescript') => {
-      focusInsertedCodeBlock(
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            {
-              type: 'codeBlock',
-              attrs: { language },
-            },
-            { type: 'paragraph' },
-          ])
-      ).run();
+      if (!editor.isEditable) return;
+      const nodes = [
+        {
+          type: 'codeBlock',
+          attrs: { language },
+        },
+        { type: 'paragraph' },
+      ];
+      if (!insertBlocksOutsideCodeBlock(editor, nodes, { focusCodeBlock: true })) {
+        focusInsertedCodeBlock(
+          editor.chain().focus().insertContent(nodes)
+        ).run();
+      }
     };
 
-    // Helper: Insert Callout
+    // Helper: Insert Callout (exits active codeBlock if needed)
     (window as any).tiptapInsertCallout = (type: string = 'info') => {
-      editor
-        .chain()
-        .focus()
-        .insertContent([
-          {
-            type: 'callout',
-            attrs: { type },
-            content: [{ type: 'paragraph' }],
-          },
-          { type: 'paragraph' },
-        ])
-        .run();
+      if (!editor.isEditable) return;
+      const safeType = CALLOUT_TYPES.includes(type as any) ? type : 'info';
+      const nodes = [
+        {
+          type: 'callout',
+          attrs: { type: safeType },
+          content: [{ type: 'paragraph' }],
+        },
+        { type: 'paragraph' },
+      ];
+      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+        editor.chain().focus().insertContent(nodes).run();
+      }
     };
 
-    // Helper: Insert Bookmark
+    // Helper: Insert Bookmark (with http/https validation & codeBlock guard)
     (window as any).tiptapInsertBookmark = (url: string, title?: string) => {
-      editor
-        .chain()
-        .focus()
-        .insertContent([
-          {
-            type: 'bookmark',
-            attrs: {
-              url,
-              title: title || url,
-            },
+      if (!editor.isEditable) return;
+      const safeUrl = sanitizeHttpUrl(url);
+      if (!safeUrl) return;
+      const displayTitle = (typeof title === 'string' && title.trim()) || safeUrl;
+      const nodes = [
+        {
+          type: 'bookmark',
+          attrs: {
+            url: safeUrl,
+            title: displayTitle,
           },
-          { type: 'paragraph' },
-        ])
-        .run();
+        },
+        { type: 'paragraph' },
+      ];
+      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+        editor.chain().focus().insertContent(nodes).run();
+      }
     };
 
-    // Helper: Insert Toggle
+    // Helper: Insert Toggle (exits active codeBlock if needed)
     (window as any).tiptapInsertToggle = () => {
-      editor
-        .chain()
-        .focus()
-        .insertContent([
-          {
-            type: 'toggle',
-            content: [{ type: 'paragraph' }],
-          },
-          { type: 'paragraph' },
-        ])
-        .run();
+      if (!editor.isEditable) return;
+      const nodes = [
+        {
+          type: 'toggle',
+          content: [{ type: 'paragraph' }],
+        },
+        { type: 'paragraph' },
+      ];
+      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+        editor.chain().focus().insertContent(nodes).run();
+      }
     };
 
     // Helper: Insert Mention
     (window as any).tiptapInsertMention = (item: { id: string; name: string }) => {
+      if (!editor.isEditable) return;
       const range = getTriggerRange('@');
       const chain = editor.chain().focus();
       if (range) {
@@ -1434,6 +1891,7 @@ export const AdvancedEditor: React.FC = () => {
 
     // Helper: Insert WikiLink
     (window as any).tiptapInsertWikiLink = (title: string, pageId: string) => {
+      if (!editor.isEditable) return;
       const range = getTriggerRange('[[');
       const chain = editor.chain().focus();
       if (range) {
@@ -1460,16 +1918,26 @@ export const AdvancedEditor: React.FC = () => {
 
       const wikiEl = target.closest('.wikilink-chip');
       if (wikiEl) {
-        const title = wikiEl.getAttribute('data-wikilink') || wikiEl.textContent;
-        postEditorMessage({ type: 'WIKILINK_CLICK', title });
+        const title =
+          wikiEl.getAttribute('data-wikilink') ||
+          (wikiEl.textContent || '').replace(/^#/, '').trim();
+        const pageId = wikiEl.getAttribute('data-page-id') || undefined;
+        sendBridgeEvent('WIKILINK_CLICK', { title, pageId });
         return;
       }
 
       const mentionEl = target.closest('.mention-chip');
       if (mentionEl) {
-        const id = mentionEl.getAttribute('data-id');
-        const label = mentionEl.textContent;
-        postEditorMessage({ type: 'MENTION_CLICK', id, label });
+        const id = mentionEl.getAttribute('data-id') || '';
+        const rawLabel =
+          mentionEl.getAttribute('data-label') || mentionEl.textContent || id;
+        const label = rawLabel.replace(/^@+/, '').trim();
+        sendBridgeEvent('MENTION_CLICK', { id, label });
+        return;
+      }
+
+      // Guard empty-space click mutation strictly when editor is read-only
+      if (!editor.isEditable) {
         return;
       }
 
@@ -1499,19 +1967,17 @@ export const AdvancedEditor: React.FC = () => {
     document.addEventListener('click', handleDocumentClick);
 
     // Live Metrics & Trigger Detector
-    const reportStatsAndTriggers = () => {
-      const words = editor.storage.characterCount?.words() ?? 0;
-      const chars = editor.storage.characterCount?.characters() ?? 0;
+    const updateInlineTriggers = () => {
+      if (!editor.isEditable) {
+        manualMenuLockRef.current = null;
+        dismissedTriggerRef.current = null;
+        if (menuStateRef.current.open) {
+          setMenuState(INITIAL_MENU_STATE);
+        }
+        return;
+      }
 
-      const { state } = editor;
-      const { from } = state.selection;
-      const textBefore = state.doc.textBetween(Math.max(0, from - 30), from, '\n');
-
-      postEditorMessage({
-        type: 'EDITOR_STATS',
-        words,
-        chars,
-      });
+      const { from, textBefore, startsAtBlock } = readBlockSliceBeforeCursor();
 
       // Keep toolbar-opened Mention / WikiLink menu pinned if cursor hasn't moved away
       if (manualMenuLockRef.current && manualMenuLockRef.current.startPos === from) {
@@ -1520,7 +1986,20 @@ export const AdvancedEditor: React.FC = () => {
       manualMenuLockRef.current = null;
 
       // Detect nearest active Notion-style inline trigger: [[, #, @, or /
-      const insideCodeBlock = editor.isActive('codeBlock');
+      // Never trigger inside codeBlock, inline code mark, active link mark, URLs, or email addresses
+      const blockedByContext =
+        editor.isActive('codeBlock') ||
+        editor.isActive('code') ||
+        editor.isActive('link');
+      const lastWsIdx = Math.max(
+        textBefore.lastIndexOf(' '),
+        textBefore.lastIndexOf('\n'),
+        textBefore.lastIndexOf('\t')
+      );
+      const currentToken = textBefore.slice(lastWsIdx + 1);
+      const insideUrlOrEmail =
+        URL_TOKEN_PREFIX_RE.test(currentToken) || EMAIL_TOKEN_RE.test(currentToken);
+
       const candidates: {
         mode: InlineMenuMode;
         triggerChar: '/' | '@' | '[[' | '#';
@@ -1528,9 +2007,14 @@ export const AdvancedEditor: React.FC = () => {
         len: number;
       }[] = [];
 
-      if (!insideCodeBlock) {
+      if (!blockedByContext && !insideUrlOrEmail) {
         const wikiIdx = textBefore.lastIndexOf('[[');
-        if (wikiIdx !== -1 && !textBefore.substring(wikiIdx).includes(']]')) {
+        if (
+          wikiIdx !== -1 &&
+          ((wikiIdx === 0 && startsAtBlock) ||
+            (wikiIdx > 0 && /[\s(["']/.test(textBefore[wikiIdx - 1]))) &&
+          !textBefore.substring(wikiIdx).includes(']]')
+        ) {
           const wq = textBefore.substring(wikiIdx + 2);
           if (!wq.includes('\n')) {
             candidates.push({ mode: 'wikilink', triggerChar: '[[', idx: wikiIdx, len: 2 });
@@ -1540,27 +2024,35 @@ export const AdvancedEditor: React.FC = () => {
         const hashIdx = textBefore.lastIndexOf('#');
         if (
           hashIdx !== -1 &&
-          (hashIdx === 0 || /\s/.test(textBefore[hashIdx - 1])) &&
-          textBefore[hashIdx - 1] !== '#'
+          ((hashIdx === 0 && startsAtBlock) ||
+            (hashIdx > 0 && /\s/.test(textBefore[hashIdx - 1])))
         ) {
           const hq = textBefore.substring(hashIdx + 1);
-          if (!hq.includes(' ') && !hq.includes('\n') && !hq.startsWith('#')) {
+          if (!/[\s#/:]/.test(hq)) {
             candidates.push({ mode: 'wikilink', triggerChar: '#', idx: hashIdx, len: 1 });
           }
         }
 
         const atIdx = textBefore.lastIndexOf('@');
-        if (atIdx !== -1 && (atIdx === 0 || /\s/.test(textBefore[atIdx - 1]))) {
+        if (
+          atIdx !== -1 &&
+          ((atIdx === 0 && startsAtBlock) ||
+            (atIdx > 0 && /\s/.test(textBefore[atIdx - 1])))
+        ) {
           const mq = textBefore.substring(atIdx + 1);
-          if (!mq.includes(' ') && !mq.includes('\n')) {
+          if (!/[\s@/:]/.test(mq)) {
             candidates.push({ mode: 'mention', triggerChar: '@', idx: atIdx, len: 1 });
           }
         }
 
         const slashIdx = textBefore.lastIndexOf('/');
-        if (slashIdx !== -1 && (slashIdx === 0 || /\s/.test(textBefore[slashIdx - 1]))) {
+        if (
+          slashIdx !== -1 &&
+          ((slashIdx === 0 && startsAtBlock) ||
+            (slashIdx > 0 && /\s/.test(textBefore[slashIdx - 1])))
+        ) {
           const sq = textBefore.substring(slashIdx + 1);
-          if (!sq.includes(' ') && !sq.includes('\n')) {
+          if (!/[\s/:]/.test(sq)) {
             candidates.push({ mode: 'slash', triggerChar: '/', idx: slashIdx, len: 1 });
           }
         }
@@ -1604,16 +2096,32 @@ export const AdvancedEditor: React.FC = () => {
       setMenuState(INITIAL_MENU_STATE);
     };
 
+    const reportStatsAndTriggers = () => {
+      emitEditorStats();
+      updateInlineTriggers();
+    };
+
+    const handleTransactionStats = ({ transaction }: { transaction: any }) => {
+      if (transaction?.docChanged || transaction?.selectionSet) {
+        emitEditorStats();
+        if (!editor.isEditable && menuStateRef.current.open) {
+          setMenuState(INITIAL_MENU_STATE);
+        }
+      }
+    };
+
     editor.on('update', reportStatsAndTriggers);
     editor.on('selectionUpdate', reportStatsAndTriggers);
+    editor.on('transaction', handleTransactionStats);
 
-    postEditorMessage({ type: 'EDITOR_READY' });
+    sendBridgeEvent('EDITOR_READY');
     setTimeout(reportStatsAndTriggers, 200);
 
     return () => {
       document.removeEventListener('click', handleDocumentClick);
       editor.off('update', reportStatsAndTriggers);
       editor.off('selectionUpdate', reportStatsAndTriggers);
+      editor.off('transaction', handleTransactionStats);
     };
   }, [editor]);
 
@@ -1655,10 +2163,7 @@ export const AdvancedEditor: React.FC = () => {
 
   return (
     <>
-      <EditorContent
-        editor={editor}
-        className={(window as any).dynamicHeight ? 'dynamic-height' : undefined}
-      />
+      <EditorContent editor={editor} />
 
       {/* Inline "Type to search" ghost hint immediately after '/', '@', '#', or '[[' */}
       {menuState.open && menuState.triggerChar !== null && menuState.query === '' && (

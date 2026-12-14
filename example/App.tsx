@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import {
   Image,
-  SafeAreaView,
+  Platform,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { LekhaEditor, type ThemeMode } from 'rn-lekha';
 
 const LEKHA_ICON = require('./assets/rn-lekha-icon.png');
@@ -18,6 +20,13 @@ export default function App() {
   const bgColor = isDark ? '#09090b' : '#ffffff';
   const textColor = isDark ? '#f4f4f5' : '#09090b';
   const borderColor = isDark ? '#27272a' : '#e2e8f0';
+
+  const topInset =
+    Platform.OS === 'android'
+      ? (RNStatusBar.currentHeight ?? 0)
+      : Platform.OS === 'ios'
+        ? 44
+        : 0;
 
   const compactHeaderLeft = (
     <View style={styles.brandRow}>
@@ -52,9 +61,15 @@ export default function App() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: bgColor }]}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: bgColor, paddingTop: topInset },
+      ]}
+    >
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <LekhaEditor isDark={isDark} headerLeft={compactHeaderLeft} />
-    </SafeAreaView>
+    </View>
   );
 }
 

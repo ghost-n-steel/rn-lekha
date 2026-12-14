@@ -4,8 +4,8 @@ import { AdvancedEditor } from './AdvancedEditor';
 
 declare global {
   interface Window {
-    contentInjected: boolean | undefined;
-    dynamicHeight: boolean | undefined;
+    contentInjected?: boolean;
+    dynamicHeight?: boolean;
   }
 }
 
