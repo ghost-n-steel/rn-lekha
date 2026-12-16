@@ -704,43 +704,26 @@ function createTurndownService(): TurndownService {
     },
   });
 
-  service.addRule('lekhaTaskListItem', {
-    filter: (node) => {
-      if (node.nodeName !== 'LI') return false;
-      if (node.getAttribute('data-type') === 'taskItem') return true;
-      for (const c of Array.from(node.childNodes || []) as any[]) {
-        if (c.nodeType !== 1) continue;
-        if (c.nodeName === 'INPUT' && c.getAttribute('type') === 'checkbox') return true;
-        if (c.nodeName === 'LABEL') {
-          for (const lc of Array.from(c.childNodes || []) as any[]) {
-            if (lc.nodeType === 1 && lc.nodeName === 'INPUT' && lc.getAttribute('type') === 'checkbox') {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
-    },
-    replacement: (content, node) => {
-      const checkbox = node.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-      const checked =
-        node.getAttribute('data-checked') === 'true' ||
-        checkbox?.hasAttribute('checked') ||
-        checkbox?.checked === true;
-
-      const cleaned = content
-        .replace(/^\n+/, '')
-        .replace(/\n+$/, '')
-        .replace(/\n/gm, '\n  ');
-
-      const next = node.nextSibling ? '\n' : '';
-      return `${checked ? '- [x] ' : '- [ ] '}${cleaned}${next}`;
-    },
-  });
+  // A task item can appear in three shapes: our markdown->html shape
+  // (li[data-type="taskItem"][data-checked]), the TipTap editor shape
+  // (li[data-checked] inside ul[data-type="taskList"] with a checkbox in the
+  // label, and no checked attribute on the input), and plain HTML with a
+  // checkbox input. Detect all of them so the generic list rule cannot
+  // swallow editor task items and drop their checked state.
+  const isTaskListItemNode = (node: any): boolean => {
+    if (!node || node.nodeName !== 'LI') return false;
+    if (node.getAttribute?.('data-type') === 'taskItem') return true;
+    if (node.parentNode?.getAttribute?.('data-type') === 'taskList') return true;
+    if (node.getAttribute?.('data-checked') != null) return true;
+    const checkbox =
+      typeof node.querySelector === 'function'
+        ? node.querySelector('input[type="checkbox"]')
+        : null;
+    return !!checkbox;
+  };
 
   service.addRule('lekhaListItem', {
-    filter: (node) =>
-      node.nodeName === 'LI' && node.getAttribute('data-type') !== 'taskItem',
+    filter: (node) => node.nodeName === 'LI' && !isTaskListItemNode(node),
     replacement: (content, node) => {
       const parent = node.parentNode as HTMLElement | null;
       let prefix = '- ';
@@ -759,6 +742,51 @@ function createTurndownService(): TurndownService {
         .replace(/\n/gm, `\n${indent}`);
       const next = node.nextSibling ? '\n' : '';
       return `${prefix}${cleaned}${next}`;
+    },
+  });
+
+  // Registered last so it takes precedence over the generic list rule and
+  // the GFM task rule (which only inspects the input's checked state and
+  // would misreport editor items whose state lives in data-checked).
+  service.addRule('lekhaTaskListItem', {
+    filter: (node) => isTaskListItemNode(node),
+    replacement: (content, node) => {
+      const checkbox = (node as any).querySelector?.('input[type="checkbox"]') as
+        | HTMLInputElement
+        | null;
+      const dataChecked = (node as any).getAttribute?.('data-checked');
+      const checked =
+        dataChecked != null
+          ? dataChecked === 'true'
+          : !!(checkbox?.hasAttribute?.('checked') || checkbox?.checked === true);
+
+      // Bare-input shape (<li><input type="checkbox"> text</li>, common in
+      // external HTML) has no data-checked, and Turndown/GFM already renders
+      // the checkbox as a leading "[x] "/"[ ] " inside content — strip that
+      // one generated marker so it is not duplicated by our prefix. Gated on
+      // dataChecked == null so real editor/taskItem shapes (where content
+      // never starts with a generated marker) are untouched.
+      const leadTrimmed = content.replace(/^[\s]+/, '');
+      // Strip the generated marker when there is no data-checked at all
+      // (bare shape), or when it is followed by a block break (bare shape
+      // with a conflicting data-checked, where Turndown still emitted the
+      // marker from the input). Editor/serializer shapes never start with
+      // a marker followed by a block break, so literal task text such as
+      // "[x] note" typed in the editor is preserved.
+      const shouldStripMarker =
+        !!checkbox &&
+        /^\[(?:x| )\][ \t]/.test(leadTrimmed) &&
+        (dataChecked == null || /^\[(?:x| )\][ \t]*\n/.test(leadTrimmed));
+      const stripped = shouldStripMarker
+        ? leadTrimmed.replace(/^\[(?:x| )\][ \t]*/, '')
+        : leadTrimmed;
+      const cleaned = stripped
+        .replace(/^[\s]+/, '')
+        .replace(/\n+$/, '')
+        .replace(/\n/gm, '\n  ');
+
+      const next = node.nextSibling ? '\n' : '';
+      return `${checked ? '- [x] ' : '- [ ] '}${cleaned}${next}`;
     },
   });
 

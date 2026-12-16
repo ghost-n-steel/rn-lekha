@@ -207,6 +207,20 @@ async function copyRichAndMarkdownToClipboard(html: string, markdown: string): P
   return false;
 }
 
+// React Native Web's Alert.alert is a no-op, which made import failures
+// (and default mention/wikilink presses) completely silent on web. Route
+// through window.alert on web so users actually see the message; native
+// keeps the platform Alert. Falls back to Alert if window.alert throws.
+function showLekhaAlert(title: string, message?: string): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      window.alert(message ? `${title}\n\n${message}` : title);
+      return;
+    } catch (_) {}
+  }
+  Alert.alert(title, message);
+}
+
 function triggerWebDownload(
   filename: string,
   content: string | Uint8Array,
@@ -1028,7 +1042,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             );
           }
         } catch (err: any) {
-          Alert.alert('Import Failed', err?.message || 'Unable to import selected file.');
+          showLekhaAlert('Import Failed', err?.message || 'Unable to import selected file.');
         }
         return;
       }
@@ -1189,7 +1203,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         if (onWikiLinkPressRef.current) {
           onWikiLinkPressRef.current({ title, pageId });
         } else {
-          Alert.alert('Internal Note', `Linked page: ${title}`);
+          showLekhaAlert('Internal Note', `Linked page: ${title}`);
         }
       } else if (data.type === 'MENTION_CLICK') {
         const id = payload.id ?? data.id;
@@ -1197,7 +1211,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         if (onMentionPressRef.current) {
           onMentionPressRef.current({ id, label });
         } else {
-          Alert.alert('Member Mention', `@${label || id}`);
+          showLekhaAlert('Member Mention', `@${label || id}`);
         }
       } else if (data.type === 'OPEN_URL') {
         const rawUrl = payload.url ?? data.url;
@@ -1412,7 +1426,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         }
         flashHeaderStatus(`✓ Imported ${file.name}`);
       } catch (err: any) {
-        Alert.alert('Import Error', err?.message || 'Could not import selected file.');
+        showLekhaAlert('Import Error', err?.message || 'Could not import selected file.');
       } finally {
         try {
           if (target) target.value = '';
