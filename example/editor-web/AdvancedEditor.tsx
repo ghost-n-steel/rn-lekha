@@ -17,6 +17,19 @@ import { detectSmartClipboardContent } from './smartPaste';
 // 1. Initialize lowlight with all syntax languages
 const lowlight = createLowlight(all);
 
+// Helper: Detect mobile WebView runtime (iOS / Android) vs Web
+const getIsMobileRuntime = (): boolean => {
+  try {
+    const p = (window as any).__TENTAP__?.platform ?? (window as any).platform;
+    if (p === 'ios' || p === 'android') return true;
+    if (p === 'web' || p === 'windows' || p === 'macos') return false;
+    if (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      return true;
+    }
+  } catch (_) {}
+  return false;
+};
+
 // Helper: Post message strictly through TenTap's bridge channel (automatically scoped to editorId)
 const sendBridgeEvent = (type: string, payload?: Record<string, any>) => {
   try {
@@ -306,8 +319,31 @@ export const CustomCodeBlock = CodeBlockLowlight.extend({
         const pos = typeof getPos === 'function' ? getPos() : undefined;
         const liveNode = typeof pos === 'number' ? editor.state.doc.nodeAt(pos) : null;
         const text = liveNode ? liveNode.textContent : currentNode.textContent;
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(text);
+        let copied = false;
+        if (getIsMobileRuntime()) {
+          sendBridgeEvent('COPY_TEXT', { text });
+          copied = true;
+        }
+        try {
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).catch(() => {});
+            copied = true;
+          }
+        } catch (_) {}
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', 'true');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (_) {}
+        }
+        if (copied) {
           copyBtn.textContent = 'Copied!';
           setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
         }
@@ -1140,7 +1176,9 @@ interface InlinePopupState {
   startPos: number;
   left: number;
   top: number;
+  bottom?: number;
   above: boolean;
+  maxListHeight: number;
   caretRight: number;
   caretTop: number;
   caretBottom: number;
@@ -1155,7 +1193,9 @@ const INITIAL_MENU_STATE: InlinePopupState = {
   startPos: -1,
   left: 24,
   top: 64,
+  bottom: undefined,
   above: false,
+  maxListHeight: 292,
   caretRight: 24,
   caretTop: 24,
   caretBottom: 48,
@@ -1171,12 +1211,15 @@ export const AdvancedEditor: React.FC = () => {
   const [tooltipTop, setTooltipTop] = useState<number | null>(null);
   const [mentionOptions, setMentionOptions] = useState<MentionOption[]>(DEFAULT_MENTIONS);
   const [wikiLinkOptions, setWikiLinkOptions] = useState<WikiLinkOption[]>(DEFAULT_WIKILINKS);
+  const [isMobileRuntime, setIsMobileRuntime] = useState<boolean>(() => getIsMobileRuntime());
 
   const menuStateRef = useRef<InlinePopupState>(INITIAL_MENU_STATE);
   const selectedIndexRef = useRef(0);
   const filteredItemsRef = useRef<InlineMenuItem[]>([]);
   const dismissedTriggerRef = useRef<{ mode: InlineMenuMode; startPos: number } | null>(null);
   const manualMenuLockRef = useRef<{ mode: 'mention' | 'wikilink'; startPos: number } | null>(null);
+  const menuPointerActiveRef = useRef(false);
+  const blurCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuCardRef = useRef<HTMLDivElement | null>(null);
   const execMenuActionRef = useRef<(item: InlineMenuItem) => void>(() => {});
   const editorRef = useRef<any>(null);
@@ -1593,16 +1636,20 @@ export const AdvancedEditor: React.FC = () => {
       return false;
     };
 
-    // Sync custom mentions & wikiLinks props from RN/Web host
+    // Sync custom mentions, wikiLinks & platform flag from RN/Web host
     (window as any).tiptapSetSuggestions = (payload: {
       mentions?: MentionOption[];
       wikiLinks?: WikiLinkOption[];
+      isMobile?: boolean;
     }) => {
       if (Array.isArray(payload?.mentions)) {
         setMentionOptions(payload.mentions);
       }
       if (Array.isArray(payload?.wikiLinks)) {
         setWikiLinkOptions(payload.wikiLinks);
+      }
+      if (typeof payload?.isMobile === 'boolean') {
+        setIsMobileRuntime(payload.isMobile);
       }
     };
 
@@ -1613,21 +1660,28 @@ export const AdvancedEditor: React.FC = () => {
         startCoords = editor.view.coordsAtPos(anchorPos);
         caretCoords = editor.view.coordsAtPos(caretPos);
       } catch (_) {}
-      const menuWidth = Math.min(296, Math.max(220, window.innerWidth - 24));
-      const estimatedHeight = 320;
-      const spaceBelow = window.innerHeight - caretCoords.bottom;
-      const openAbove = spaceBelow < estimatedHeight && startCoords.top > estimatedHeight;
+      const isMob = getIsMobileRuntime();
+      const viewportW = window.innerWidth || 360;
+      const viewportH = window.innerHeight || 600;
+      const menuWidth = Math.min(296, Math.max(220, viewportW - 24));
+      const chromeOverhead = isMob ? 16 : 52;
+      const spaceBelow = Math.max(0, viewportH - caretCoords.bottom - 10);
+      const spaceAbove = Math.max(0, startCoords.top - 10);
+      const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+      const availableHeight = openAbove ? spaceAbove : spaceBelow;
+      const maxListHeight = Math.min(292, Math.max(110, availableHeight - chromeOverhead));
       const left = Math.max(
         12,
-        Math.min(startCoords.left, window.innerWidth - menuWidth - 12)
+        Math.min(startCoords.left, viewportW - menuWidth - 12)
       );
-      const top = openAbove
-        ? Math.max(12, startCoords.top - estimatedHeight - 6)
-        : caretCoords.bottom + 6;
+      const top = openAbove ? 8 : Math.max(8, caretCoords.bottom + 6);
+      const bottom = openAbove ? Math.max(8, viewportH - startCoords.top + 6) : undefined;
       return {
         left,
         top,
+        bottom,
         above: openAbove,
+        maxListHeight,
         caretRight: caretCoords.right,
         caretTop: caretCoords.top,
         caretBottom: caretCoords.bottom,
@@ -1655,6 +1709,7 @@ export const AdvancedEditor: React.FC = () => {
 
     (window as any).tiptapOpenMentionMenu = () => openManualInlineMenu('mention');
     (window as any).tiptapOpenWikiLinkMenu = () => openManualInlineMenu('wikilink');
+    (window as any).tiptapCloseInlineMenu = () => closeInlineMenu(true);
 
     // Helper: Atomic Menu Action execution (guarantees trigger characters & query NEVER stay behind)
     const runMenuAction = (item: InlineMenuItem) => {
@@ -1931,11 +1986,18 @@ export const AdvancedEditor: React.FC = () => {
         .run();
     };
 
-    // Global click listener: internal links, mentions, outside click for slash menu, and empty-space clicks
+    // Global click & touch listener: internal links, mentions, outside tap for slash menu, and empty-space clicks
+    const handleDocumentTouchStart = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuStateRef.current.open && (!target || !target.closest('.notion-slash-menu'))) {
+        closeInlineMenu(true);
+      }
+    };
+
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
 
-      if (menuStateRef.current.open && !target.closest('.notion-slash-menu-shell')) {
+      if (menuStateRef.current.open && !target.closest('.notion-slash-menu')) {
         closeInlineMenu(true);
       }
 
@@ -1987,6 +2049,17 @@ export const AdvancedEditor: React.FC = () => {
       }
     };
 
+    const handleViewportResize = () => {
+      const cur = menuStateRef.current;
+      if (!cur.open || cur.startPos < 0) return;
+      try {
+        const geo = computePopupGeometry(cur.startPos, editor.state.selection.from);
+        setMenuState((prev) => (prev.open ? { ...prev, ...geo } : prev));
+      } catch (_) {}
+    };
+
+    window.addEventListener('resize', handleViewportResize);
+    document.addEventListener('touchstart', handleDocumentTouchStart, { passive: true });
     document.addEventListener('click', handleDocumentClick);
 
     // Live Metrics & Trigger Detector
@@ -2133,18 +2206,40 @@ export const AdvancedEditor: React.FC = () => {
       }
     };
 
+    const handleEditorBlur = () => {
+      if (!menuStateRef.current.open) return;
+      if (blurCloseTimerRef.current) clearTimeout(blurCloseTimerRef.current);
+      blurCloseTimerRef.current = setTimeout(() => {
+        blurCloseTimerRef.current = null;
+        if (menuPointerActiveRef.current) return;
+        if (document.activeElement?.closest('.notion-slash-menu')) return;
+        if (editor.isFocused) return;
+        if (menuStateRef.current.open) {
+          closeInlineMenu(true);
+        }
+      }, 120);
+    };
+
     editor.on('update', reportStatsAndTriggers);
     editor.on('selectionUpdate', reportStatsAndTriggers);
     editor.on('transaction', handleTransactionStats);
+    editor.on('blur', handleEditorBlur);
 
     sendBridgeEvent('EDITOR_READY');
     setTimeout(reportStatsAndTriggers, 200);
 
     return () => {
+      window.removeEventListener('resize', handleViewportResize);
+      document.removeEventListener('touchstart', handleDocumentTouchStart);
       document.removeEventListener('click', handleDocumentClick);
       editor.off('update', reportStatsAndTriggers);
       editor.off('selectionUpdate', reportStatsAndTriggers);
+      if (blurCloseTimerRef.current) {
+        clearTimeout(blurCloseTimerRef.current);
+        blurCloseTimerRef.current = null;
+      }
       editor.off('transaction', handleTransactionStats);
+      editor.off('blur', handleEditorBlur);
     };
   }, [editor]);
 
@@ -2174,7 +2269,7 @@ export const AdvancedEditor: React.FC = () => {
   const tooltipWidth = 176;
   const canShowTooltipRight = menuState.left + menuWidth + 8 + tooltipWidth + 12 <= viewportWidth;
   const canShowTooltipLeft = menuState.left - 8 - tooltipWidth >= 12;
-  const showTooltip = canShowTooltipRight || canShowTooltipLeft;
+  const showTooltip = !isMobileRuntime && (canShowTooltipRight || canShowTooltipLeft);
   const tooltipLeft = canShowTooltipRight ? menuState.left + menuWidth + 8 : menuState.left - tooltipWidth - 8;
 
   const emptyMessage =
@@ -2197,6 +2292,9 @@ export const AdvancedEditor: React.FC = () => {
             top: menuState.caretTop,
             height: menuState.lineHeight,
             lineHeight: `${menuState.lineHeight}px`,
+            maxWidth: Math.max(60, viewportWidth - menuState.caretRight - 10),
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }}
         >
           Type to search
@@ -2208,14 +2306,26 @@ export const AdvancedEditor: React.FC = () => {
         <div className="notion-slash-menu-shell">
           <div
             ref={menuCardRef}
-            className="notion-slash-menu"
-            style={{
-              left: menuState.left,
-              top: menuState.top,
+            onTouchStart={() => {
+              menuPointerActiveRef.current = true;
             }}
+            onTouchEnd={() => {
+              setTimeout(() => {
+                menuPointerActiveRef.current = false;
+              }, 250);
+            }}
+            onTouchCancel={() => {
+              menuPointerActiveRef.current = false;
+            }}
+            className="notion-slash-menu"
+            style={
+              menuState.above && menuState.bottom !== undefined
+                ? { left: menuState.left, bottom: menuState.bottom }
+                : { left: menuState.left, top: menuState.top }
+            }
             onMouseDown={(e) => e.preventDefault()}
           >
-            <div className="notion-slash-scroll">
+            <div className="notion-slash-scroll" style={{ maxHeight: menuState.maxListHeight }}>
               {sections.length === 0 ? (
                 <div className="notion-slash-empty">{emptyMessage}</div>
               ) : (
@@ -2226,7 +2336,7 @@ export const AdvancedEditor: React.FC = () => {
                   >
                     <div className="notion-slash-section-title">{section.title}</div>
                     {section.items.map(({ item, flatIndex }) => {
-                      const isActive = flatIndex === selectedIndexRef.current;
+                      const isActive = !isMobileRuntime && flatIndex === selectedIndexRef.current;
                       const iconClass =
                         menuState.mode === 'mention'
                           ? 'notion-slash-icon notion-mention-avatar'
@@ -2239,7 +2349,9 @@ export const AdvancedEditor: React.FC = () => {
                           type="button"
                           data-slash-index={flatIndex}
                           className={isActive ? 'notion-slash-item active' : 'notion-slash-item'}
-                          onMouseEnter={() => setSelectedIndex(flatIndex)}
+                          onMouseEnter={() => {
+                            if (!isMobileRuntime) setSelectedIndex(flatIndex);
+                          }}
                           onMouseDown={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
@@ -2267,25 +2379,27 @@ export const AdvancedEditor: React.FC = () => {
               )}
             </div>
 
-            <button
-              type="button"
-              className="notion-slash-footer"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                closeInlineMenu(true);
-              }}
-            >
-              <span>Close menu</span>
-              <span className="notion-slash-esc">esc</span>
-            </button>
+            {!isMobileRuntime && (
+              <button
+                type="button"
+                className="notion-slash-footer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  closeInlineMenu(true);
+                }}
+              >
+                <span>Close menu</span>
+                <span className="notion-slash-esc">esc</span>
+              </button>
+            )}
           </div>
 
-          {/* Floating description tooltip beside the active row */}
+          {/* Floating description tooltip beside the active row (Web desktop only) */}
           {showTooltip && activeItem && tooltipTop !== null && (
             <div
               className="notion-slash-tooltip"

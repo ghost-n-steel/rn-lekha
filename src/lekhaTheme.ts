@@ -521,6 +521,7 @@ export function getLekhaThemeCss(
       cursor: pointer;
       outline: none;
       font-family: inherit;
+      -webkit-tap-highlight-color: transparent;
     }
     .code-lang-select:hover, .code-lang-select:focus {
       background: ${isDark ? '#27272a' : '#e2e8f0'};
@@ -547,6 +548,7 @@ export function getLekhaThemeCss(
       padding: 4px 9px;
       cursor: pointer;
       outline: none;
+      -webkit-tap-highlight-color: transparent;
       transition: all 0.15s ease;
     }
     .copy-btn:hover {
@@ -772,6 +774,7 @@ export function getLekhaThemeCss(
       user-select: none;
       outline: none;
       list-style: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .notion-toggle-summary::-webkit-details-marker {
       display: none;
@@ -881,6 +884,7 @@ export function getLekhaThemeCss(
       text-decoration: none !important;
       cursor: pointer;
       user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .wikilink-icon {
       font-weight: 800;
@@ -901,6 +905,7 @@ export function getLekhaThemeCss(
       text-decoration: none !important;
       cursor: pointer;
       user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .mention-initials-badge {
       display: inline-flex;
@@ -983,7 +988,7 @@ export function getLekhaThemeCss(
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 7px 9px;
+      padding: ${isMobile ? '9px 10px' : '7px 9px'};
       border: 1.5px solid transparent;
       border-radius: 7px;
       background: transparent;
@@ -992,9 +997,33 @@ export function getLekhaThemeCss(
       text-align: left;
       outline: none;
       font-family: inherit;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
       transition: background 0.1s ease, border-color 0.1s ease;
     }
 
+    .notion-slash-item:focus,
+    .notion-slash-item:focus-visible {
+      outline: none;
+    }
+
+    ${
+      isMobile
+        ? `
+    .notion-slash-item:hover,
+    .notion-slash-item.active {
+      background: transparent;
+      border-color: transparent;
+    }
+    .notion-slash-item:active {
+      background: ${menuHover};
+    }
+    .notion-slash-footer,
+    .notion-slash-tooltip {
+      display: none !important;
+    }
+    `
+        : `
     .notion-slash-item:hover {
       background: ${menuHover};
     }
@@ -1002,6 +1031,8 @@ export function getLekhaThemeCss(
     .notion-slash-item.active {
       background: ${menuHover};
       border-color: #3b82f6;
+    }
+    `
     }
 
     .notion-slash-item-left {

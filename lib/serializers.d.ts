@@ -31,6 +31,9 @@ export declare function htmlToPdfBytes(html: string, options?: {
     title?: string;
     isDark?: boolean;
 }): Promise<Uint8Array>;
+export declare function htmlToDocxBytes(html: string, options?: {
+    title?: string;
+}): Promise<Uint8Array>;
 export declare function wrapHtmlDocument(bodyHtml: string, options?: {
     title?: string;
     isDark?: boolean;

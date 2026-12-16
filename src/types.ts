@@ -16,9 +16,9 @@ export type LekhaContentPadding =
       vertical?: number;
     };
 
-export type LekhaDocumentFormat = 'markdown' | 'html' | 'json' | 'text' | 'pdf';
+export type LekhaDocumentFormat = 'docx' | 'pdf' | 'markdown' | 'html' | 'json' | 'text';
 
-export type LekhaImportFormat = LekhaDocumentFormat | 'docx';
+export type LekhaImportFormat = LekhaDocumentFormat;
 
 export type LekhaImportMode = 'replace' | 'insert';
 
@@ -214,7 +214,7 @@ export interface LekhaEditorProps {
   mentions?: MentionItem[];
   /** Internal wiki-link suggestions for '[[' triggers and toolbar picker */
   wikiLinks?: WikiLinkItem[];
-  /** Show the floating live word and character count badge at the bottom-right corner (default: true, or false when dynamicHeight is true) */
+  /** Show the floating live word and character count badge at the bottom-right corner on Web (default: true on Web, always hidden on Mobile) */
   showStatsBar?: boolean;
   /** Show built-in Copy, Import & Export action buttons in the compact top bar (default: true) */
   showExportImport?: boolean;
@@ -222,11 +222,11 @@ export interface LekhaEditorProps {
   headerLeft?: ReactNode;
   /** Document title used in exported filenames, standalone HTML, PDF header, and JSON metadata */
   documentTitle?: string;
-  /** Formats offered in the Export dropdown (default: ['pdf', 'json', 'markdown', 'html', 'text']) */
+  /** Formats offered in the Export dropdown (default: ['docx', 'pdf', 'json', 'markdown', 'html', 'text']) */
   exportFormats?: LekhaDocumentFormat[];
   /** Focus the editor automatically on mount (default: false) */
   autofocus?: boolean;
-  /** Position of the formatting toolbar (default: 'top') */
+  /** Position of the formatting toolbar (default: 'top' on Web, 'bottom' above the keyboard on Mobile) */
   toolbarPosition?: ToolbarPosition;
   /** Enable or disable editing (default: true) */
   editable?: boolean;

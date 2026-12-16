@@ -31,6 +31,7 @@ export {
   docxToHtml,
   extractHtmlBody,
   getExportFilename,
+  htmlToDocxBytes,
   htmlToMarkdown,
   htmlToPdfBytes,
   htmlToPlainText,
