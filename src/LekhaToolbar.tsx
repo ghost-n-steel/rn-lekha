@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   FlatList,
   Image,
+  Keyboard,
   Platform,
   ScrollView,
   StyleSheet,
@@ -622,6 +623,7 @@ export interface LekhaToolbarProps {
   onHideTooltip: (id?: string) => void;
   onTooltipHoverStart?: (id: string) => void;
   toolbarPosition?: ToolbarPosition;
+  isDark?: boolean;
   testIDPrefix?: string;
   hidden?: boolean;
 }
@@ -635,6 +637,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   onHideTooltip,
   onTooltipHoverStart,
   toolbarPosition = 'top',
+  isDark = false,
   testIDPrefix = 'lekha',
   hidden = false,
 }) => {
@@ -687,6 +690,14 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
     const timer = setTimeout(() => setToolbarContext(ToolbarContext.Main), 300);
     return () => clearTimeout(timer);
   }, [isKeyboardUp, toolbarContext]);
+
+  useEffect(() => {
+    if (toolbarContext !== ToolbarContext.Main) {
+      editor.injectJS?.(
+        'if (window.tiptapCloseInlineMenu) { window.tiptapCloseInlineMenu(); } true;'
+      );
+    }
+  }, [editor, toolbarContext]);
 
   // Gate useKeyboardAccessory strictly to bottom toolbars so top toolbars never distort overlap math
   const isBottomToolbar = toolbarPosition === 'bottom';
@@ -782,31 +793,74 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
     );
   }
 
+  const showKeyboardDismissBtn = isBottomToolbar && isKeyboardUp;
+  const flattenedToolbarBody = StyleSheet.flatten(editor.theme.toolbar.toolbarBody);
+  const toolbarBgColor =
+    (flattenedToolbarBody && typeof flattenedToolbarBody === 'object'
+      ? (flattenedToolbarBody as { backgroundColor?: string }).backgroundColor
+      : undefined) ?? (isDark ? '#18181b' : '#ffffff');
+
   return (
-    <FlatList
-      key={toolbarContext}
-      data={activeItems}
-      style={[editor.theme.toolbar.toolbarBody]}
-      renderItem={({ item }) => (
-        <LekhaToolbarButton
-          item={item}
-          args={args}
-          editor={editor}
-          preferredPlacement={preferredTooltipPlacement}
-          onShowTooltip={onShowTooltip}
-          onHideTooltip={onHideTooltip}
-          onTooltipHoverStart={onTooltipHoverStart}
-          testIDPrefix={testIDPrefix}
-        />
-      )}
-      extraData={editor.theme}
-      keyExtractor={(item) => item.id}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="always"
-      onScrollBeginDrag={() => onHideTooltip()}
+    <View
+      style={styles.nativeToolbarContainer}
       onLayout={isBottomToolbar ? accessory.onLayout : undefined}
-    />
+    >
+      <FlatList
+        key={toolbarContext}
+        data={activeItems}
+        style={[editor.theme.toolbar.toolbarBody, styles.nativeToolbarList]}
+        renderItem={({ item }) => (
+          <LekhaToolbarButton
+            item={item}
+            args={args}
+            editor={editor}
+            preferredPlacement={preferredTooltipPlacement}
+            onShowTooltip={onShowTooltip}
+            onHideTooltip={onHideTooltip}
+            onTooltipHoverStart={onTooltipHoverStart}
+            testIDPrefix={testIDPrefix}
+          />
+        )}
+        extraData={editor.theme}
+        keyExtractor={(item) => item.id}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+        onScrollBeginDrag={() => onHideTooltip()}
+      />
+      {showKeyboardDismissBtn && (
+        <View
+          style={[
+            styles.dismissKeyboardWrap,
+            { backgroundColor: toolbarBgColor },
+          ]}
+        >
+          <View
+            style={[
+              styles.dismissKeyboardDivider,
+              { backgroundColor: isDark ? '#27272a' : '#e2e8f0' },
+            ]}
+          />
+          <TouchableOpacity
+            testID={`${testIDPrefix}-dismiss-keyboard-btn`}
+            style={styles.dismissKeyboardBtn}
+            onPress={() => {
+              Keyboard.dismiss();
+              editor.blur();
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Hide keyboard"
+          >
+            <Image
+              source={Images.keyboard}
+              style={[editor.theme.toolbar.icon, styles.dismissKeyboardIcon]}
+              resizeMode="contain"
+            />
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
   );
 };
 
@@ -823,6 +877,39 @@ const styles = StyleSheet.create({
   },
   webToolbarItems: {
     flexDirection: 'row',
+  },
+  nativeToolbarContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  nativeToolbarList: {
+    flex: 1,
+    minWidth: 0,
+  },
+  dismissKeyboardWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: '100%',
+    paddingRight: 4,
+  },
+  dismissKeyboardDivider: {
+    width: 1,
+    height: 22,
+    marginHorizontal: 4,
+  },
+  dismissKeyboardBtn: {
+    height: 40,
+    width: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+  },
+  dismissKeyboardIcon: {
+    width: 22,
+    height: 22,
   },
   tooltipPortalWrapper: {
     position: 'absolute',

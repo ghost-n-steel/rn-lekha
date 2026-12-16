@@ -69,6 +69,7 @@ export interface LekhaToolbarProps {
     onHideTooltip: (id?: string) => void;
     onTooltipHoverStart?: (id: string) => void;
     toolbarPosition?: ToolbarPosition;
+    isDark?: boolean;
     testIDPrefix?: string;
     hidden?: boolean;
 }

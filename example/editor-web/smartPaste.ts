@@ -572,9 +572,16 @@ function transformInlineTokens(
       return `\u0000PKS${i}\u0000`;
     };
 
-    working = working.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, rawTitle) => {
+    working = working.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, rawLeft, rawRight) => {
       changed = true;
-      const title = String(rawTitle).trim();
+      if (rawRight !== undefined) {
+        const pageId = String(rawLeft).trim();
+        const title = String(rawRight).trim() || pageId;
+        return stash(
+          `<span class="wikilink-chip" data-wikilink="${escapeAttr(title)}" data-page-id="${escapeAttr(pageId)}" contenteditable="false"><span class="wikilink-icon">#</span>${escapeHtml(title)}</span>`
+        );
+      }
+      const title = String(rawLeft).trim();
       const matched = wikiLinks.find(
         (w) =>
           w.title.toLowerCase() === title.toLowerCase() ||
@@ -654,7 +661,7 @@ export function pasteMarkdownToHtml(
   mentions: Array<{ id: string; name: string }> = [],
   wikiLinks: Array<{ title: string; pageId: string }> = []
 ): string {
-  let body = (markdown || '').replace(/\r\n?/g, '\n');
+  let body = (markdown || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   try {
     if (hasValidYamlFrontMatter(body) && frontMatter.test(body)) {
       body = frontMatter(body).body;
@@ -663,6 +670,21 @@ export function pasteMarkdownToHtml(
   if (!body.trim()) return '<p></p>';
 
   const root = parseHtml(mdPasteEngine.render(body), HTML_PARSE_OPTIONS);
+
+  for (const a of root.querySelectorAll('a')) {
+    const href = (a.getAttribute('href') || '').trim();
+    if (/^mention:/i.test(href)) {
+      const rawId = href.slice('mention:'.length);
+      let id = rawId;
+      try {
+        id = decodeURIComponent(rawId);
+      } catch (_) {}
+      const label = a.textContent.trim().replace(/^@+/, '') || id;
+      a.replaceWith(
+        `<span data-type="mention" class="mention-chip" data-id="${escapeAttr(id)}" data-label="${escapeAttr(label)}">@${escapeHtml(label)}</span>`
+      );
+    }
+  }
 
   // Sanitize untrusted raw HTML inside Markdown BEFORE trusted component transforms
   sanitizeHtmlTree(root, { normalizeRichStyles: false, convertTables: false });
@@ -857,11 +879,10 @@ export function detectSmartClipboardContent(params: {
   mentions?: Array<{ id: string; name: string }>;
   wikiLinks?: Array<{ title: string; pageId: string }>;
 }): SmartPasteResult | null {
-  const plain = (params.plain || '').replace(/\r\n?/g, '\n');
+  const plain = (params.plain || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const trimmed = plain.trim();
-  if (!trimmed) return null;
-
   const html = (params.html || '').trim();
+  if (!trimmed && !html) return null;
   const hasRichSemanticTags = /<(h[1-6]|strong|b|em|i|u|s|del|strike|ul|ol|li|blockquote|a|table|details|pre|code)\b/i.test(
     html
   );
@@ -874,6 +895,14 @@ export function detectSmartClipboardContent(params: {
     Boolean(html) &&
     !params.vscodeEditorData &&
     (hasRichSemanticTags || hasGoogleDocsMarker || hasInlineRichStyles);
+
+  if (!trimmed && hasRealRichHtml) {
+    return {
+      kind: 'html',
+      html: sanitizeAndNormalizeRichHtml(html),
+    };
+  }
+  if (!trimmed) return null;
 
   // 1. Explicit IDE clipboard metadata (e.g. VS Code copy)
   if (params.vscodeEditorData) {
@@ -1060,6 +1089,7 @@ export function detectSmartClipboardContent(params: {
 
   // If browser/Google Docs/Word/Apple Notes already supplied rich HTML AND clipboard isn't raw markdown syntax,
   // sanitize & normalize the rich HTML instead of letting plain-text list markers or code heuristics override it!
+  const htmlHasListOrQuote = /<(?:ul|ol|blockquote)\b/i.test(html);
   const hasExplicitRawMarkdown =
     hasFencedCode ||
     hasTaskList ||
@@ -1070,7 +1100,8 @@ export function detectSmartClipboardContent(params: {
     hasMdTable ||
     hasMdLink ||
     hasBoldOrStrike ||
-    hasHeading;
+    hasHeading ||
+    (!htmlHasListOrQuote && (hasListLines >= 2 || hasBlockquote));
 
   if (hasRealRichHtml && !hasExplicitRawMarkdown) {
     return {

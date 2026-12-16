@@ -10,13 +10,16 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
+  Dimensions,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -32,10 +35,17 @@ import {
   ToolbarContext,
   useEditorBridge,
   useEditorContent,
+  useKeyboard,
   darkEditorTheme,
   defaultEditorTheme,
   type EditorBridge,
 } from '@10play/tentap-editor';
+import {
+  copyTextToNativeClipboard,
+  getInitialSafeAreaMetrics,
+  pickMobileDocument,
+  shareExportedDocumentOnMobile,
+} from './nativeBridge';
 import { editorHtml } from './editorHtml';
 import {
   DEFAULT_MENTIONS,
@@ -78,6 +88,7 @@ import type {
   LekhaImportFormat,
   LekhaImportOptions,
   LekhaImportedResult,
+  ToolbarPosition,
 } from './types';
 
 const ICON_CODEBLOCK = require('./assets/icons/codeblock.png');
@@ -88,7 +99,7 @@ const ICON_YOUTUBE = require('./assets/icons/youtube.png');
 const ICON_MENTION = require('./assets/icons/mention.png');
 const ICON_WIKILINK = require('./assets/icons/wikilink.png');
 
-const ALL_EXPORT_FORMATS: LekhaDocumentFormat[] = ['pdf', 'json', 'markdown', 'html', 'text'];
+const ALL_EXPORT_FORMATS: LekhaDocumentFormat[] = ['docx', 'pdf', 'json', 'markdown', 'html', 'text'];
 const RPC_SAFETY_TIMEOUT_MS = 4000;
 const PRESENCE_STALE_MS = 35000;
 const TENTAP_CONTROLLER_SYMBOL = Symbol.for('@10play/tentap-editor/controller');
@@ -104,11 +115,12 @@ const COLLABORATOR_PALETTE = [
 ];
 
 const EXPORT_OPTION_DESCRIPTIONS: Record<LekhaDocumentFormat, string> = {
+  docx: 'Word document (.docx)',
   pdf: 'Multi-page formatted PDF (.pdf)',
-  json: 'TipTap JSON & document package (.json)',
-  markdown: 'GFM Markdown with tasks & code (.md)',
-  html: 'Standalone styled web page (.html)',
-  text: 'Clean unformatted plain text (.txt)',
+  json: 'TipTap JSON package (.json)',
+  markdown: 'GFM Markdown file (.md)',
+  html: 'Standalone web page (.html)',
+  text: 'Clean unformatted text (.txt)',
 };
 
 function getCollaboratorColor(id: string, explicitColor?: string): string {
@@ -186,7 +198,7 @@ async function copyStringToClipboard(text: string): Promise<boolean> {
       return false;
     }
   }
-  return false;
+  return copyTextToNativeClipboard(text);
 }
 
 async function copyRichAndMarkdownToClipboard(html: string, markdown: string): Promise<boolean> {
@@ -299,6 +311,108 @@ const ModalCloseButton: React.FC<{ onPress: () => void; isDark: boolean; testID?
   </TouchableOpacity>
 );
 
+interface LekhaInputDialogProps {
+  visible: boolean;
+  onClose: () => void;
+  useInTreeOverlay: boolean;
+  modalTopPad: number;
+  modalBottomPad: number;
+  inTreeBottomPad: number;
+  onBackdropLayout: (height: number) => void;
+  cardBg: string;
+  borderColor: string;
+  testID?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * Renders input modals in-tree on mobile full-height views so switching focus
+ * between the editor WebView and modal TextInput stays within the same OS
+ * window and keeps the active soft keyboard open without layout jumps.
+ */
+const LekhaInputDialog: React.FC<LekhaInputDialogProps> = ({
+  visible,
+  onClose,
+  useInTreeOverlay,
+  modalTopPad,
+  modalBottomPad,
+  inTreeBottomPad,
+  onBackdropLayout,
+  cardBg,
+  borderColor,
+  testID,
+  children,
+}) => {
+  if (!visible) return null;
+
+  const dialogBody = (
+    <View
+      testID={useInTreeOverlay ? testID : undefined}
+      onLayout={
+        useInTreeOverlay
+          ? undefined
+          : (e) => {
+              const h = e.nativeEvent.layout.height;
+              if (h > 0) onBackdropLayout(h);
+            }
+      }
+      pointerEvents="auto"
+      style={[
+        useInTreeOverlay && styles.inTreeModalOverlay,
+        styles.modalBackdrop,
+        useInTreeOverlay
+          ? {
+              paddingTop: 14,
+              paddingBottom: inTreeBottomPad,
+              paddingHorizontal: 16,
+            }
+          : Platform.OS === 'android'
+          ? {
+              paddingTop: modalTopPad,
+              paddingBottom: modalBottomPad,
+              paddingHorizontal: 16,
+            }
+          : null,
+      ]}
+    >
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      <ScrollView
+        style={styles.modalCardScroll}
+        contentContainerStyle={styles.modalCardScrollContent}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+      >
+        <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
+          {children}
+        </View>
+      </ScrollView>
+    </View>
+  );
+
+  if (useInTreeOverlay) {
+    return dialogBody;
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent={Platform.OS === 'android'}
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        enabled={Platform.OS === 'ios'}
+        behavior="padding"
+        style={styles.modalKeyboardAvoid}
+      >
+        {dialogBody}
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+};
+
 export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
   (
     {
@@ -313,7 +427,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       documentTitle,
       exportFormats = ALL_EXPORT_FORMATS,
       autofocus = false,
-      toolbarPosition = 'top',
+      toolbarPosition,
       editable,
       readOnly = false,
       persistKey = null,
@@ -344,9 +458,18 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     ref
   ) => {
     const isMobile = Platform.OS !== 'web';
+    const effectiveToolbarPosition: ToolbarPosition =
+      toolbarPosition ?? (isMobile ? 'bottom' : 'top');
     const testIDPrefix = testID || 'lekha';
-    const effectiveShowStatsBar = showStatsBar ?? !dynamicHeight;
+    const effectiveShowStatsBar = !isMobile && (showStatsBar ?? !dynamicHeight);
     const effectiveMultiTabSync = enableMultiTabSync ?? Boolean(persistKey);
+    const { isKeyboardUp, keyboardHeight, keyboardTop, keyboardCoverHeight } = useKeyboard();
+    const isKeyboardUpRef = useRef(isKeyboardUp);
+    isKeyboardUpRef.current = isKeyboardUp;
+    const [modalViewportH, setModalViewportH] = useState<number>(0);
+    const [rootBottomInWindow, setRootBottomInWindow] = useState<number | null>(null);
+    const initialSafeMetrics = useMemo(() => getInitialSafeAreaMetrics(), []);
+    const [unpaddedBottomInset, setUnpaddedBottomInset] = useState<number>(0);
 
     const [imperativeEditable, setImperativeEditable] = useState<boolean | undefined>(undefined);
     useEffect(() => {
@@ -360,6 +483,47 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     );
 
     const windowDims = useWindowDimensions();
+
+    const measureRootBottomInset = useCallback(() => {
+      if (!isMobile || dynamicHeight) {
+        setUnpaddedBottomInset((prev) => (prev === 0 ? prev : 0));
+        setRootBottomInWindow((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const node = rootViewRef.current;
+      if (!node || typeof node.measureInWindow !== 'function') return;
+      try {
+        node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+          if (!Number.isFinite(y) || !Number.isFinite(h) || h <= 0) return;
+          const viewBottom = Math.round(y + h);
+          setRootBottomInWindow((prev) =>
+            prev !== null && Math.abs(prev - viewBottom) <= 1 ? prev : viewBottom
+          );
+          if (!initialSafeMetrics || initialSafeMetrics.insets.bottom <= 0) {
+            setUnpaddedBottomInset((prev) => (prev === 0 ? prev : 0));
+            return;
+          }
+          const sameOrientation =
+            (initialSafeMetrics.frame.height >= initialSafeMetrics.frame.width) ===
+            (windowDims.height >= windowDims.width);
+          if (!sameOrientation) {
+            setUnpaddedBottomInset((prev) => (prev === 0 ? prev : 0));
+            return;
+          }
+          const safeBottomLimit =
+            initialSafeMetrics.frame.y +
+            initialSafeMetrics.frame.height -
+            initialSafeMetrics.insets.bottom;
+          const overlap = Math.max(0, Math.round(viewBottom - safeBottomLimit));
+          const needed = Math.min(initialSafeMetrics.insets.bottom, overlap);
+          setUnpaddedBottomInset((prev) => (Math.abs(prev - needed) <= 1 ? prev : needed));
+        });
+      } catch (_) {}
+    }, [dynamicHeight, initialSafeMetrics, isMobile, windowDims.height, windowDims.width]);
+
+    useEffect(() => {
+      measureRootBottomInset();
+    }, [measureRootBottomInset]);
     const flattenedEditorStyle = useMemo(
       () => (StyleSheet.flatten(editorStyle) as ViewStyle | undefined) || undefined,
       [editorStyle]
@@ -436,8 +600,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           toolbarBody: {
             ...base.toolbar.toolbarBody,
             flex: 1,
-            height: 40,
-            minHeight: 40,
+            minWidth: 0,
+            height: isMobile ? 44 : 40,
+            minHeight: isMobile ? 44 : 40,
             backgroundColor: isDark ? '#18181b' : '#ffffff',
             borderTopWidth: 0,
             borderBottomWidth: 0,
@@ -445,8 +610,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           },
           toolbarButton: {
             ...base.toolbar.toolbarButton,
-            paddingHorizontal: 5,
-            height: 40,
+            paddingHorizontal: isMobile ? 6 : 5,
+            height: isMobile ? 44 : 40,
             backgroundColor: isDark ? '#18181b' : '#ffffff',
             alignItems: 'center' as const,
             justifyContent: 'center' as const,
@@ -474,6 +639,53 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           iconDisabled: {
             tintColor: isDark ? '#52525b' : '#cbd5e1',
           },
+          linkBarTheme: {
+            ...base.toolbar.linkBarTheme,
+            addLinkContainer: {
+              ...base.toolbar.linkBarTheme.addLinkContainer,
+              flex: 1,
+              flexDirection: 'row' as const,
+              height: isMobile ? 44 : 40,
+              backgroundColor: cardBg,
+              borderTopWidth: 0,
+              borderBottomWidth: 0,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              gap: 6,
+              alignItems: 'center' as const,
+            },
+            linkInput: {
+              ...base.toolbar.linkBarTheme.linkInput,
+              flex: 1,
+              height: 32,
+              backgroundColor: surfaceBg,
+              color: textColor,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              fontSize: 13.5,
+            },
+            placeholderTextColor: subtextColor,
+            doneButton: {
+              ...base.toolbar.linkBarTheme.doneButton,
+              backgroundColor: activeColor,
+              justifyContent: 'center' as const,
+              alignItems: 'center' as const,
+              height: 32,
+              paddingHorizontal: 12,
+              borderRadius: 6,
+            },
+            doneButtonText: {
+              color: '#ffffff',
+              fontSize: 12.5,
+              fontWeight: '700' as const,
+            },
+            linkToolbarButton: {
+              paddingHorizontal: 2,
+            },
+          },
         },
         webview: {
           ...base.webview,
@@ -484,7 +696,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           backgroundColor: editorSurfaceBg,
         },
       };
-    }, [editorSurfaceBg, isDark]);
+    }, [activeColor, borderColor, cardBg, editorSurfaceBg, isDark, isMobile, subtextColor, surfaceBg, textColor]);
 
     // Live word & character metrics (shown in bottom-right floating badge)
     const [stats, setStats] = useState<EditorStats>({ words: 0, chars: 0 });
@@ -518,6 +730,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     }, []);
 
     // Modals for YouTube Embed, Web Bookmark & Mobile Paste Import Fallback
+    const videoUrlInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const bookmarkUrlInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const mobileImportInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
     const [videoModalVisible, setVideoModalVisible] = useState(false);
     const [videoUrl, setVideoUrl] = useState('');
     const [videoTitle, setVideoTitle] = useState('');
@@ -986,10 +1202,26 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const copyBtnRef = useRef<any>(null);
     const importBtnRef = useRef<any>(null);
     const exportBtnRef = useRef<any>(null);
+    const closeInlineMenuInWebView = useCallback(() => {
+      editor.injectJS?.(
+        'if (window.tiptapCloseInlineMenu) { window.tiptapCloseInlineMenu(); } true;'
+      );
+    }, [editor]);
+    const closeInlineMenuInWebViewRef = useRef(closeInlineMenuInWebView);
+    closeInlineMenuInWebViewRef.current = closeInlineMenuInWebView;
+    const restoreEditorFocusAfterDialog = useCallback(() => {
+      if (!isMobile || !isKeyboardUpRef.current) return;
+      (editor as any).webviewRef?.current?.requestFocus?.();
+      editor.focus?.(null);
+    }, [editor, isMobile]);
 
     const openExportModal = useCallback(
       (defaultFormat?: LekhaDocumentFormat) => {
+        closeInlineMenuInWebView();
         setActiveTooltip(null);
+        if (isMobile) {
+          Keyboard.dismiss();
+        }
         setExportErrorMsg(null);
         setExportBusyFormat(null);
         const initialIdx = defaultFormat
@@ -1004,7 +1236,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           setExportDropdownVisible(true);
         });
       },
-      [availableExportFormats]
+      [availableExportFormats, closeInlineMenuInWebView, isMobile]
     );
 
     const toggleExportDropdown = useCallback(() => {
@@ -1018,6 +1250,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     // Direct 1-click Import handler (Web native file input / Mobile custom picker or paste sheet)
     const handleDirectImportPress = useCallback(async () => {
       if (!isEditableRef.current) return;
+      closeInlineMenuInWebView();
       setActiveTooltip(null);
       if (onImportRequestRef.current) {
         try {
@@ -1054,10 +1287,39 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         } catch (_) {}
       }
 
-      // Clean Mobile Paste / Quick Import sheet when no custom picker prop is supplied
+      if (Platform.OS !== 'web') {
+        Keyboard.dismiss();
+        try {
+          const picked = await pickMobileDocument();
+          if (picked.status === 'canceled') return;
+          if (picked.status === 'picked') {
+            const inferred = inferFormatFromFilename(picked.file.name);
+            const resolvedFormat = detectDocxBinary(picked.file.bytes) ? 'docx' : inferred;
+            const res = await performImportDocument(picked.file.bytes, {
+              format: resolvedFormat,
+              mode: 'replace',
+              emitChange: true,
+            });
+            flashHeaderStatus(`✓ Imported ${picked.file.name || res.format.toUpperCase()}`);
+            return;
+          }
+        } catch (err: any) {
+          showLekhaAlert('Import Failed', err?.message || 'Unable to import selected file.');
+          return;
+        }
+      }
+
+      // Fallback Quick Import sheet when no native file picker is available (e.g. bare RN without Expo)
       setMobileImportError(null);
       setMobileImportModalVisible(true);
-    }, [flashHeaderStatus, performImportDocument]);
+    }, [closeInlineMenuInWebView, flashHeaderStatus, performImportDocument]);
+
+    const handleCloseMobileImportModal = useCallback(() => {
+      setMobileImportInput('');
+      setMobileImportError(null);
+      setMobileImportModalVisible(false);
+      restoreEditorFocusAfterDialog();
+    }, [restoreEditorFocusAfterDialog]);
 
     const handleConfirmMobileImport = async () => {
       const raw = mobileImportInput.trim();
@@ -1067,9 +1329,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       }
       try {
         const res = await performImportDocument(raw, { format: 'auto', mode: 'replace' });
-        setMobileImportInput('');
-        setMobileImportError(null);
-        setMobileImportModalVisible(false);
+        handleCloseMobileImportModal();
         flashHeaderStatus(`✓ Imported ${res.format.toUpperCase()}`);
       } catch (err: any) {
         setMobileImportError(err?.message || 'Unable to parse pasted document.');
@@ -1147,15 +1407,15 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       editor,
     ]);
 
-    // Sync custom mentions & wikiLinks suggestions to the inline menu runtime
+    // Sync custom mentions, wikiLinks & mobile mode to the inline menu runtime
     const applySuggestions = useCallback(() => {
       editor.injectJS?.(`
         if (window.tiptapSetSuggestions) {
-          window.tiptapSetSuggestions(${JSON.stringify({ mentions, wikiLinks })});
+          window.tiptapSetSuggestions(${JSON.stringify({ mentions, wikiLinks, isMobile })});
         }
         true;
       `);
-    }, [editor, mentions, wikiLinks]);
+    }, [editor, isMobile, mentions, wikiLinks]);
 
     const applyThemeRef = useRef(applyTheme);
     const applySuggestionsRef = useRef(applySuggestions);
@@ -1191,10 +1451,12 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         onStatsChangeRef.current?.(nextStats);
       } else if (data.type === 'OPEN_BOOKMARK_MODAL') {
         if (!isEditableRef.current) return;
+        closeInlineMenuInWebViewRef.current();
         setBookmarkError(null);
         setBookmarkModalVisible(true);
       } else if (data.type === 'OPEN_YOUTUBE_MODAL') {
         if (!isEditableRef.current) return;
+        closeInlineMenuInWebViewRef.current();
         setVideoError(null);
         setVideoModalVisible(true);
       } else if (data.type === 'WIKILINK_CLICK') {
@@ -1224,6 +1486,11 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           window.open(safeUrl, '_blank', 'noopener,noreferrer');
         } else {
           Linking.openURL(safeUrl).catch(() => {});
+        }
+      } else if (data.type === 'COPY_TEXT') {
+        const textToCopy = typeof payload.text === 'string' ? payload.text : '';
+        if (textToCopy) {
+          void copyStringToClipboard(textToCopy);
         }
       }
     }, []);
@@ -1257,7 +1524,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       setVideoTitle('');
       setVideoError(null);
       setVideoModalVisible(false);
-    }, []);
+      restoreEditorFocusAfterDialog();
+    }, [restoreEditorFocusAfterDialog]);
 
     const handleInsertYoutube = useCallback(() => {
       const cleanUrl = sanitizeExternalUrl(videoUrl.trim(), { allowMailtoTel: false });
@@ -1278,6 +1546,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const handleInsertCodeBlock = useCallback(
       (lang: string = 'typescript') => {
         editor.injectJS?.(`
+          if (window.tiptapCloseInlineMenu) window.tiptapCloseInlineMenu();
           if (window.tiptapInsertCodeBlock) {
             window.tiptapInsertCodeBlock(${JSON.stringify(lang)});
           }
@@ -1290,6 +1559,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const handleInsertCallout = useCallback(
       (type: string = 'info') => {
         editor.injectJS?.(`
+          if (window.tiptapCloseInlineMenu) window.tiptapCloseInlineMenu();
           if (window.tiptapInsertCallout) {
             window.tiptapInsertCallout(${JSON.stringify(type)});
           }
@@ -1301,6 +1571,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     const handleInsertToggle = useCallback(() => {
       editor.injectJS?.(`
+        if (window.tiptapCloseInlineMenu) window.tiptapCloseInlineMenu();
         if (window.tiptapInsertToggle) {
           window.tiptapInsertToggle();
         }
@@ -1313,7 +1584,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       setBookmarkTitle('');
       setBookmarkError(null);
       setBookmarkModalVisible(false);
-    }, []);
+      restoreEditorFocusAfterDialog();
+    }, [restoreEditorFocusAfterDialog]);
 
     const handleInsertBookmark = useCallback(() => {
       const raw = bookmarkUrl.trim();
@@ -1335,6 +1607,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     }, [bookmarkTitle, bookmarkUrl, editor, handleCloseBookmarkModal]);
 
     const handleOpenMentionMenu = useCallback(() => {
+      editor.focus?.(null);
       editor.injectJS?.(`
         if (window.tiptapOpenMentionMenu) {
           window.tiptapOpenMentionMenu();
@@ -1344,6 +1617,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     }, [editor]);
 
     const handleOpenWikiLinkMenu = useCallback(() => {
+      editor.focus?.(null);
       editor.injectJS?.(`
         if (window.tiptapOpenWikiLinkMenu) {
           window.tiptapOpenWikiLinkMenu();
@@ -1351,6 +1625,65 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         true;
       `);
     }, [editor]);
+
+    // Ensure modal URL/import TextInput immediately holds native focus without dropping the active keyboard
+    useEffect(() => {
+      const targetRef = videoModalVisible
+        ? videoUrlInputRef
+        : bookmarkModalVisible
+        ? bookmarkUrlInputRef
+        : mobileImportModalVisible
+        ? mobileImportInputRef
+        : null;
+      if (!targetRef) return;
+
+      let cancelled = false;
+      const ensureFocus = () => {
+        if (cancelled) return;
+        const input = targetRef.current;
+        if (input && typeof input.focus === 'function' && !input.isFocused?.()) {
+          input.focus();
+        }
+      };
+
+      const rafId =
+        typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame(ensureFocus)
+          : setTimeout(ensureFocus, 0);
+      const fallbackTimer = setTimeout(ensureFocus, 60);
+
+      return () => {
+        cancelled = true;
+        if (typeof cancelAnimationFrame === 'function' && typeof rafId === 'number') {
+          cancelAnimationFrame(rafId);
+        } else {
+          clearTimeout(rafId as any);
+        }
+        clearTimeout(fallbackTimer);
+      };
+    }, [bookmarkModalVisible, mobileImportModalVisible, videoModalVisible]);
+
+    // Hardware Back dismissal for in-tree mobile overlays on Android
+    const useInTreeInputOverlay = isMobile && !dynamicHeight;
+    useEffect(() => {
+      if (Platform.OS !== 'android' || !useInTreeInputOverlay) return;
+      if (!videoModalVisible && !bookmarkModalVisible && !mobileImportModalVisible) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (videoModalVisible) handleCloseYoutubeModal();
+        else if (bookmarkModalVisible) handleCloseBookmarkModal();
+        else if (mobileImportModalVisible) handleCloseMobileImportModal();
+        return true;
+      });
+      return () => sub.remove();
+    }, [
+      bookmarkModalVisible,
+      handleCloseBookmarkModal,
+      handleCloseMobileImportModal,
+      handleCloseYoutubeModal,
+      mobileImportModalVisible,
+      useInTreeInputOverlay,
+      videoModalVisible,
+    ]);
 
     // Escape key dismissal for open input modals on Web
     useEffect(() => {
@@ -1361,7 +1694,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           e.preventDefault();
           if (videoModalVisible) handleCloseYoutubeModal();
           else if (bookmarkModalVisible) handleCloseBookmarkModal();
-          else if (mobileImportModalVisible) setMobileImportModalVisible(false);
+          else if (mobileImportModalVisible) handleCloseMobileImportModal();
         }
       };
       window.addEventListener('keydown', onKeyDown, true);
@@ -1369,12 +1702,13 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     }, [
       bookmarkModalVisible,
       handleCloseBookmarkModal,
+      handleCloseMobileImportModal,
       handleCloseYoutubeModal,
       mobileImportModalVisible,
       videoModalVisible,
     ]);
 
-    // Header Copy action (copies rich HTML + Markdown to clipboard, or Shares on mobile)
+    // Header Copy action (copies rich HTML + Markdown on Web, Markdown to native clipboard on Mobile)
     const handleHeaderCopy = useCallback(async () => {
       setActiveTooltip(null);
       try {
@@ -1390,15 +1724,17 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             flashHeaderStatus('Copy unavailable');
           }
         } else {
-          await Share.share({
-            message: markdown,
-            title: documentTitleRef.current || 'Lekha Document',
-          });
-          setCopySuccess(true);
-          flashHeaderStatus('✓ Shared');
-          setTimeout(() => setCopySuccess(false), 1800);
+          const ok = await copyTextToNativeClipboard(markdown);
+          if (ok) {
+            setCopySuccess(true);
+            setTimeout(() => setCopySuccess(false), 1800);
+          } else {
+            flashHeaderStatus('Copy unavailable');
+          }
         }
-      } catch (_) {}
+      } catch (_) {
+        flashHeaderStatus('Copy unavailable');
+      }
     }, [flashHeaderStatus, readCurrentHTML]);
 
     // Direct Web file input handler (runs immediately on choosing file from computer)
@@ -1458,15 +1794,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             setExportDropdownVisible(false);
             flashHeaderStatus(`✓ Downloaded ${payload.filename}`);
           } else {
-            await Share.share({
-              message:
-                payload.format === 'pdf'
-                  ? `${payload.filename} (PDF Base64: ${payload.base64?.slice(0, 64) || ''}...)`
-                  : payload.content,
-              title: payload.filename,
-            });
+            await shareExportedDocumentOnMobile(payload);
             setExportDropdownVisible(false);
-            flashHeaderStatus(`✓ Shared ${payload.filename}`);
+            flashHeaderStatus(`✓ Exported ${payload.filename}`);
           }
         } catch (err: any) {
           setExportErrorMsg(err?.message || 'Failed to export document.');
@@ -1876,6 +2206,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           description: 'Embed a visual link preview card',
           shortcut: '/bookmark',
           onPress: () => () => {
+            closeInlineMenuInWebView();
             setBookmarkError(null);
             setBookmarkModalVisible(true);
           },
@@ -1889,6 +2220,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           description: 'Embed a playable YouTube video card',
           shortcut: '/youtube',
           onPress: () => () => {
+            closeInlineMenuInWebView();
             setVideoError(null);
             setVideoModalVisible(true);
           },
@@ -1918,6 +2250,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         },
       ],
       [
+        closeInlineMenuInWebView,
         handleInsertCallout,
         handleInsertCodeBlock,
         handleInsertToggle,
@@ -1928,7 +2261,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     );
 
     const toolbarPreferredPlacement: 'above' | 'below' =
-      toolbarPosition === 'bottom' ? 'above' : 'below';
+      effectiveToolbarPosition === 'bottom' ? 'above' : 'below';
 
     const showHeaderTooltip = (
       id: string,
@@ -1950,6 +2283,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       });
     };
 
+    const activeBottomSafeInset =
+      isMobile && !isKeyboardUp && !dynamicHeight ? unpaddedBottomInset : 0;
+
     const renderToolbar = (placement: 'top' | 'bottom') => {
       if (!isEditable) return null;
       return (
@@ -1968,6 +2304,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                   backgroundColor: cardBg,
                   borderTopWidth: 1,
                   borderTopColor: borderColor,
+                  paddingBottom: activeBottomSafeInset,
                 },
           ]}
         >
@@ -1980,6 +2317,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             onHideTooltip={handleHideTooltip}
             onTooltipHoverStart={handleTooltipHoverStart}
             toolbarPosition={placement}
+            isDark={isDark}
             testIDPrefix={testIDPrefix}
             hidden={false}
           />
@@ -2014,17 +2352,65 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         ? window.innerHeight
         : windowDims.height;
 
-    const dropdownWidth = Math.min(284, winW - 16);
-    const dropdownMaxHeight = Math.min(276, Math.max(160, winH - 96));
+    const usableWinH = Math.max(240, winH - activeBottomSafeInset);
+    const screenH =
+      Platform.OS === 'web' ? winH : Math.max(winH, Dimensions.get('screen').height);
+    const sameOrientationAsInitial =
+      !initialSafeMetrics ||
+      (initialSafeMetrics.frame.height >= initialSafeMetrics.frame.width) ===
+        (winH >= winW);
+    const navBarBottomInset =
+      Platform.OS === 'android' && sameOrientationAsInitial
+        ? initialSafeMetrics?.insets.bottom ?? 0
+        : 0;
+    const modalTopPad =
+      Platform.OS === 'android'
+        ? Math.max(20, (sameOrientationAsInitial ? initialSafeMetrics?.insets.top ?? 24 : 16) + 12)
+        : 20;
+    const modalKeyboardHeightFromBottom = isKeyboardUp
+      ? Platform.OS === 'android'
+        ? Math.max(
+            keyboardHeight + navBarBottomInset,
+            keyboardTop !== null && keyboardTop > 0 && screenH > keyboardTop
+              ? screenH - keyboardTop
+              : 0
+          )
+        : keyboardHeight
+      : 0;
+    const modalEffectiveViewportH = modalViewportH > 0 ? modalViewportH : screenH;
+    const modalUncoveredByOS = Math.max(0, screenH - modalEffectiveViewportH);
+    const modalBottomPad =
+      Platform.OS === 'android'
+        ? isKeyboardUp
+          ? Math.max(16, modalKeyboardHeightFromBottom - modalUncoveredByOS + 16)
+          : Math.max(20, activeBottomSafeInset + 16)
+        : 20;
+    const inTreeCoveredBottom = isKeyboardUp
+      ? keyboardTop !== null
+        ? Math.max(
+            0,
+            Math.round(Math.min(rootBottomInWindow ?? winH, screenH) - keyboardTop)
+          )
+        : keyboardCoverHeight > 0
+        ? keyboardCoverHeight
+        : keyboardHeight + navBarBottomInset
+      : 0;
+    const inTreeModalBottomPad = isKeyboardUp
+      ? inTreeCoveredBottom + 16
+      : Math.max(20, activeBottomSafeInset + 16);
+
+    const dropdownWidth = Math.min(isMobile ? 312 : 300, winW - 16);
+    const dropdownMaxHeight = Math.min(430, Math.max(200, usableWinH - 72));
+    const exportListMaxHeight = Math.max(150, dropdownMaxHeight - (Platform.OS === 'web' ? 68 : 44));
     const anchorTop = exportTriggerRect
       ? exportTriggerRect.y + exportTriggerRect.height + 6
       : 48;
     const dropdownTop =
-      anchorTop + dropdownMaxHeight > winH - 12 &&
+      anchorTop + dropdownMaxHeight > usableWinH - 12 &&
       exportTriggerRect &&
       exportTriggerRect.y > dropdownMaxHeight + 12
         ? Math.max(8, exportTriggerRect.y - dropdownMaxHeight - 6)
-        : Math.max(8, Math.min(anchorTop, winH - dropdownMaxHeight - 12));
+        : Math.max(8, Math.min(anchorTop, usableWinH - dropdownMaxHeight - 12));
     const dropdownRight = exportTriggerRect
       ? Math.max(
           8,
@@ -2039,6 +2425,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       <View
         ref={rootViewRef}
         testID={testIDPrefix}
+        onLayout={measureRootBottomInset}
         style={[
           dynamicHeight ? styles.containerDynamic : styles.container,
           { backgroundColor: bgColor },
@@ -2203,9 +2590,19 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                   style={[
                     styles.headerActionBtn,
                     {
-                      borderColor: exportDropdownVisible ? activeColor : borderColor,
+                      borderColor: exportDropdownVisible
+                        ? isMobile
+                          ? isDark
+                            ? '#52525b'
+                            : '#cbd5e1'
+                          : activeColor
+                        : borderColor,
                       backgroundColor: exportDropdownVisible
-                        ? isDark
+                        ? isMobile
+                          ? isDark
+                            ? '#27272a'
+                            : '#f1f5f9'
+                          : isDark
                           ? 'rgba(99, 102, 241, 0.22)'
                           : 'rgba(99, 102, 241, 0.12)'
                         : surfaceBg,
@@ -2222,7 +2619,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                             'hdr-export',
                             exportBtnRef.current,
                             'Export Document',
-                            'Choose a format to export immediately: PDF (.pdf), TipTap JSON (.json), Markdown (.md), HTML (.html), or Plain Text (.txt).'
+                            'Choose a format to export immediately: Word (.docx), PDF (.pdf), TipTap JSON (.json), Markdown (.md), HTML (.html), or Plain Text (.txt).'
                           ),
                         onMouseLeave: () => handleHideTooltip('hdr-export'),
                       }
@@ -2232,11 +2629,12 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                     style={[
                       styles.headerActionText,
                       {
-                        color: exportDropdownVisible
-                          ? isDark
-                            ? '#c7d2fe'
-                            : '#4338ca'
-                          : textColor,
+                        color:
+                          exportDropdownVisible && !isMobile
+                            ? isDark
+                              ? '#c7d2fe'
+                              : '#4338ca'
+                            : textColor,
                       },
                     ]}
                   >
@@ -2313,12 +2711,18 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         <EditorKeyboardAvoidingView
           style={dynamicHeight ? styles.keyboardAvoidingDynamic : styles.keyboardAvoiding}
         >
-          {toolbarPosition === 'top' && isEditable && renderToolbar('top')}
+          {effectiveToolbarPosition === 'top' && isEditable && renderToolbar('top')}
 
           <View
             style={[
               dynamicHeight ? styles.editorContainerDynamic : styles.editorContainer,
-              { backgroundColor: editorSurfaceBg },
+              {
+                backgroundColor: editorSurfaceBg,
+                paddingBottom:
+                  effectiveToolbarPosition !== 'bottom' || !isEditable
+                    ? activeBottomSafeInset
+                    : 0,
+              },
               editorStyle,
             ]}
           >
@@ -2333,7 +2737,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 : {})}
             />
 
-            {/* Floating Bottom-Right Word & Character Counter */}
+            {/* Floating Bottom-Right Word & Character Counter (Web only) */}
             {effectiveShowStatsBar && (
               <View
                 testID={`${testIDPrefix}-stats-bar`}
@@ -2355,7 +2759,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             )}
           </View>
 
-          {toolbarPosition === 'bottom' && isEditable && renderToolbar('bottom')}
+          {effectiveToolbarPosition === 'bottom' && isEditable && renderToolbar('bottom')}
         </EditorKeyboardAvoidingView>
 
         {/* Directional Web Hover Tooltip Overlay */}
@@ -2409,7 +2813,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
               <ScrollView
                 ref={exportScrollRef}
                 testID={`${testIDPrefix}-export-scroll`}
-                style={styles.exportDropdownList}
+                style={[styles.exportDropdownList, { maxHeight: exportListMaxHeight }]}
                 contentContainerStyle={styles.exportDropdownListContent}
                 onScroll={(e) => {
                   exportScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
@@ -2422,7 +2826,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 {availableExportFormats.map((fmt, idx) => {
                   const meta = EXPORT_FORMAT_META[fmt];
                   const isBusy = exportBusyFormat === fmt;
-                  const isHighlighted = highlightedExportIdx === idx;
+                  const isHighlighted = !isMobile && highlightedExportIdx === idx;
                   return (
                     <TouchableOpacity
                       key={fmt}
@@ -2449,7 +2853,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                       ]}
                       onPress={() => handleSelectDirectExport(fmt)}
                       disabled={exportBusyFormat !== null}
-                      activeOpacity={0.75}
+                      activeOpacity={isMobile ? 0.65 : 0.75}
                       accessibilityRole="menuitem"
                       accessibilityState={{ selected: isHighlighted }}
                       {...(Platform.OS === 'web'
@@ -2510,7 +2914,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                         </Text>
                         <Text
                           style={[styles.exportOptionDesc, { color: subtextColor }]}
-                          numberOfLines={1}
+                          numberOfLines={2}
                         >
                           {EXPORT_OPTION_DESCRIPTIONS[fmt]}
                         </Text>
@@ -2538,232 +2942,239 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           </View>
         </Modal>
 
-        {/* Mobile Quick Import Sheet */}
-        <Modal
+        {/* Mobile Quick Import Sheet (only when no native picker is available) */}
+        <LekhaInputDialog
           visible={mobileImportModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setMobileImportModalVisible(false)}
+          onClose={handleCloseMobileImportModal}
+          useInTreeOverlay={useInTreeInputOverlay}
+          modalTopPad={modalTopPad}
+          modalBottomPad={modalBottomPad}
+          inTreeBottomPad={inTreeModalBottomPad}
+          onBackdropLayout={(h) =>
+            setModalViewportH((prev) => (Math.abs(prev - h) <= 1 ? prev : h))
+          }
+          cardBg={cardBg}
+          borderColor={borderColor}
+          testID={`${testIDPrefix}-mobile-import-overlay`}
         >
-          <View style={styles.modalBackdrop}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setMobileImportModalVisible(false)}
-            />
-            <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
-              <View style={styles.inputModalHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.inputModalTitle, { color: textColor }]}>
-                    Import Document
-                  </Text>
-                  <Text style={[styles.docModalSubtitle, { color: subtextColor }]}>
-                    Paste Markdown, TipTap JSON, HTML, or Plain Text
-                  </Text>
-                </View>
-                <ModalCloseButton
-                  onPress={() => setMobileImportModalVisible(false)}
-                  isDark={isDark}
-                  testID={`${testIDPrefix}-mobile-import-close-btn`}
-                />
-              </View>
-              <TextInput
-                style={[
-                  styles.modalTextInput,
-                  styles.mobileImportTextArea,
-                  { backgroundColor: surfaceBg, color: textColor, borderColor },
-                ]}
-                placeholder="Paste Markdown, HTML, JSON, or plain text here..."
-                placeholderTextColor={subtextColor}
-                value={mobileImportInput}
-                onChangeText={(txt) => {
-                  setMobileImportInput(txt);
-                  if (mobileImportError) setMobileImportError(null);
-                }}
-                multiline
-                textAlignVertical="top"
-              />
-              {mobileImportError ? (
-                <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
-                  {mobileImportError}
-                </Text>
-              ) : null}
-              <View style={styles.modalButtonRow}>
-                <TouchableOpacity
-                  style={[styles.modalButton, { borderColor }]}
-                  onPress={() => setMobileImportModalVisible(false)}
-                >
-                  <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalButtonPrimary, { backgroundColor: activeColor }]}
-                  onPress={handleConfirmMobileImport}
-                >
-                  <Text style={styles.modalButtonPrimaryText}>Import</Text>
-                </TouchableOpacity>
-              </View>
+          <View style={styles.inputModalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.inputModalTitle, { color: textColor }]}>
+                Import Document
+              </Text>
+              <Text style={[styles.docModalSubtitle, { color: subtextColor }]}>
+                Paste Markdown, TipTap JSON, HTML, or Plain Text
+              </Text>
             </View>
+            <ModalCloseButton
+              onPress={handleCloseMobileImportModal}
+              isDark={isDark}
+              testID={`${testIDPrefix}-mobile-import-close-btn`}
+            />
           </View>
-        </Modal>
+          <TextInput
+            ref={mobileImportInputRef}
+            style={[
+              styles.modalTextInput,
+              styles.mobileImportTextArea,
+              { backgroundColor: surfaceBg, color: textColor, borderColor },
+            ]}
+            placeholder="Paste Markdown, HTML, JSON, or plain text here..."
+            placeholderTextColor={subtextColor}
+            value={mobileImportInput}
+            onChangeText={(txt) => {
+              setMobileImportInput(txt);
+              if (mobileImportError) setMobileImportError(null);
+            }}
+            autoFocus
+            showSoftInputOnFocus
+            multiline
+            textAlignVertical="top"
+          />
+          {mobileImportError ? (
+            <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
+              {mobileImportError}
+            </Text>
+          ) : null}
+          <View style={styles.modalButtonRow}>
+            <TouchableOpacity
+              style={[styles.modalButton, { borderColor }]}
+              onPress={handleCloseMobileImportModal}
+            >
+              <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalButtonPrimary, { backgroundColor: activeColor }]}
+              onPress={handleConfirmMobileImport}
+            >
+              <Text style={styles.modalButtonPrimaryText}>Import</Text>
+            </TouchableOpacity>
+          </View>
+        </LekhaInputDialog>
 
-        {/* YouTube URL Modal */}
-        <Modal
+        {/* YouTube URL Dialog */}
+        <LekhaInputDialog
           visible={videoModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={handleCloseYoutubeModal}
+          onClose={handleCloseYoutubeModal}
+          useInTreeOverlay={useInTreeInputOverlay}
+          modalTopPad={modalTopPad}
+          modalBottomPad={modalBottomPad}
+          inTreeBottomPad={inTreeModalBottomPad}
+          onBackdropLayout={(h) =>
+            setModalViewportH((prev) => (Math.abs(prev - h) <= 1 ? prev : h))
+          }
+          cardBg={cardBg}
+          borderColor={borderColor}
+          testID={`${testIDPrefix}-youtube-overlay`}
         >
-          <View style={styles.modalBackdrop}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
+          <View style={styles.inputModalHeader}>
+            <Text style={[styles.inputModalTitle, { color: textColor }]}>
+              Embed YouTube Video
+            </Text>
+            <ModalCloseButton
               onPress={handleCloseYoutubeModal}
+              isDark={isDark}
+              testID={`${testIDPrefix}-youtube-close-btn`}
             />
-            <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
-              <View style={styles.inputModalHeader}>
-                <Text style={[styles.inputModalTitle, { color: textColor }]}>
-                  Embed YouTube Video
-                </Text>
-                <ModalCloseButton
-                  onPress={handleCloseYoutubeModal}
-                  isDark={isDark}
-                  testID={`${testIDPrefix}-youtube-close-btn`}
-                />
-              </View>
-              <TextInput
-                style={[
-                  styles.modalTextInput,
-                  {
-                    backgroundColor: surfaceBg,
-                    color: textColor,
-                    borderColor: videoError ? '#ef4444' : borderColor,
-                  },
-                ]}
-                placeholder="https://www.youtube.com/watch?v=..."
-                placeholderTextColor={subtextColor}
-                value={videoUrl}
-                onChangeText={(txt) => {
-                  setVideoUrl(txt);
-                  if (videoError) setVideoError(null);
-                }}
-                onSubmitEditing={handleInsertYoutube}
-                returnKeyType="done"
-                autoFocus
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TextInput
-                style={[
-                  styles.modalTextInput,
-                  { backgroundColor: surfaceBg, color: textColor, borderColor },
-                ]}
-                placeholder="Video Title (Optional)"
-                placeholderTextColor={subtextColor}
-                value={videoTitle}
-                onChangeText={setVideoTitle}
-                onSubmitEditing={handleInsertYoutube}
-                returnKeyType="done"
-              />
-              {videoError ? (
-                <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
-                  {videoError}
-                </Text>
-              ) : null}
-              <View style={styles.modalButtonRow}>
-                <TouchableOpacity
-                  style={[styles.modalButton, { borderColor }]}
-                  onPress={handleCloseYoutubeModal}
-                >
-                  <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalButtonPrimary, { backgroundColor: '#ef4444' }]}
-                  onPress={handleInsertYoutube}
-                >
-                  <Text style={styles.modalButtonPrimaryText}>Embed</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
           </View>
-        </Modal>
+          <TextInput
+            ref={videoUrlInputRef}
+            style={[
+              styles.modalTextInput,
+              {
+                backgroundColor: surfaceBg,
+                color: textColor,
+                borderColor: videoError ? '#ef4444' : borderColor,
+              },
+            ]}
+            placeholder="https://www.youtube.com/watch?v=..."
+            placeholderTextColor={subtextColor}
+            value={videoUrl}
+            onChangeText={(txt) => {
+              setVideoUrl(txt);
+              if (videoError) setVideoError(null);
+            }}
+            onSubmitEditing={handleInsertYoutube}
+            returnKeyType="done"
+            autoFocus
+            showSoftInputOnFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <TextInput
+            style={[
+              styles.modalTextInput,
+              { backgroundColor: surfaceBg, color: textColor, borderColor },
+            ]}
+            placeholder="Video Title (Optional)"
+            placeholderTextColor={subtextColor}
+            value={videoTitle}
+            onChangeText={setVideoTitle}
+            onSubmitEditing={handleInsertYoutube}
+            returnKeyType="done"
+          />
+          {videoError ? (
+            <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
+              {videoError}
+            </Text>
+          ) : null}
+          <View style={styles.modalButtonRow}>
+            <TouchableOpacity
+              style={[styles.modalButton, { borderColor }]}
+              onPress={handleCloseYoutubeModal}
+            >
+              <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalButtonPrimary, { backgroundColor: '#ef4444' }]}
+              onPress={handleInsertYoutube}
+            >
+              <Text style={styles.modalButtonPrimaryText}>Embed</Text>
+            </TouchableOpacity>
+          </View>
+        </LekhaInputDialog>
 
-        {/* Bookmark URL Modal */}
-        <Modal
+        {/* Bookmark URL Dialog */}
+        <LekhaInputDialog
           visible={bookmarkModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={handleCloseBookmarkModal}
+          onClose={handleCloseBookmarkModal}
+          useInTreeOverlay={useInTreeInputOverlay}
+          modalTopPad={modalTopPad}
+          modalBottomPad={modalBottomPad}
+          inTreeBottomPad={inTreeModalBottomPad}
+          onBackdropLayout={(h) =>
+            setModalViewportH((prev) => (Math.abs(prev - h) <= 1 ? prev : h))
+          }
+          cardBg={cardBg}
+          borderColor={borderColor}
+          testID={`${testIDPrefix}-bookmark-overlay`}
         >
-          <View style={styles.modalBackdrop}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
+          <View style={styles.inputModalHeader}>
+            <Text style={[styles.inputModalTitle, { color: textColor }]}>
+              Insert Web Bookmark
+            </Text>
+            <ModalCloseButton
               onPress={handleCloseBookmarkModal}
+              isDark={isDark}
+              testID={`${testIDPrefix}-bookmark-close-btn`}
             />
-            <View style={[styles.inputModalCard, { backgroundColor: cardBg, borderColor }]}>
-              <View style={styles.inputModalHeader}>
-                <Text style={[styles.inputModalTitle, { color: textColor }]}>
-                  Insert Web Bookmark
-                </Text>
-                <ModalCloseButton
-                  onPress={handleCloseBookmarkModal}
-                  isDark={isDark}
-                  testID={`${testIDPrefix}-bookmark-close-btn`}
-                />
-              </View>
-              <TextInput
-                style={[
-                  styles.modalTextInput,
-                  {
-                    backgroundColor: surfaceBg,
-                    color: textColor,
-                    borderColor: bookmarkError ? '#ef4444' : borderColor,
-                  },
-                ]}
-                placeholder="https://example.com"
-                placeholderTextColor={subtextColor}
-                value={bookmarkUrl}
-                onChangeText={(txt) => {
-                  setBookmarkUrl(txt);
-                  if (bookmarkError) setBookmarkError(null);
-                }}
-                onSubmitEditing={handleInsertBookmark}
-                returnKeyType="done"
-                autoFocus
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TextInput
-                style={[
-                  styles.modalTextInput,
-                  { backgroundColor: surfaceBg, color: textColor, borderColor },
-                ]}
-                placeholder="Title (Optional)"
-                placeholderTextColor={subtextColor}
-                value={bookmarkTitle}
-                onChangeText={setBookmarkTitle}
-                onSubmitEditing={handleInsertBookmark}
-                returnKeyType="done"
-              />
-              {bookmarkError ? (
-                <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
-                  {bookmarkError}
-                </Text>
-              ) : null}
-              <View style={styles.modalButtonRow}>
-                <TouchableOpacity
-                  style={[styles.modalButton, { borderColor }]}
-                  onPress={handleCloseBookmarkModal}
-                >
-                  <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalButtonPrimary, { backgroundColor: activeColor }]}
-                  onPress={handleInsertBookmark}
-                >
-                  <Text style={styles.modalButtonPrimaryText}>Insert</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
           </View>
-        </Modal>
+          <TextInput
+            ref={bookmarkUrlInputRef}
+            style={[
+              styles.modalTextInput,
+              {
+                backgroundColor: surfaceBg,
+                color: textColor,
+                borderColor: bookmarkError ? '#ef4444' : borderColor,
+              },
+            ]}
+            placeholder="https://example.com"
+            placeholderTextColor={subtextColor}
+            value={bookmarkUrl}
+            onChangeText={(txt) => {
+              setBookmarkUrl(txt);
+              if (bookmarkError) setBookmarkError(null);
+            }}
+            onSubmitEditing={handleInsertBookmark}
+            returnKeyType="done"
+            autoFocus
+            showSoftInputOnFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <TextInput
+            style={[
+              styles.modalTextInput,
+              { backgroundColor: surfaceBg, color: textColor, borderColor },
+            ]}
+            placeholder="Title (Optional)"
+            placeholderTextColor={subtextColor}
+            value={bookmarkTitle}
+            onChangeText={setBookmarkTitle}
+            onSubmitEditing={handleInsertBookmark}
+            returnKeyType="done"
+          />
+          {bookmarkError ? (
+            <Text style={[styles.statusBanner, { color: '#ef4444', marginBottom: 8 }]}>
+              {bookmarkError}
+            </Text>
+          ) : null}
+          <View style={styles.modalButtonRow}>
+            <TouchableOpacity
+              style={[styles.modalButton, { borderColor }]}
+              onPress={handleCloseBookmarkModal}
+            >
+              <Text style={[styles.modalButtonText, { color: subtextColor }]}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalButtonPrimary, { backgroundColor: activeColor }]}
+              onPress={handleInsertBookmark}
+            >
+              <Text style={styles.modalButtonPrimaryText}>Insert</Text>
+            </TouchableOpacity>
+          </View>
+        </LekhaInputDialog>
       </View>
     );
   }
@@ -2956,7 +3367,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   exportDropdownList: {
-    maxHeight: 205,
+    flexShrink: 1,
   },
   exportDropdownListContent: {
     padding: 6,
@@ -2972,7 +3383,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   exportOptionBadge: {
-    minWidth: 40,
+    minWidth: 44,
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 5,
@@ -3013,12 +3424,34 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '500',
   },
+  inTreeModalOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1000,
+    elevation: 24,
+  },
+  modalKeyboardAvoid: {
+    flex: 1,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+  },
+  modalCardScroll: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  modalCardScrollContent: {
+    flexGrow: 1,
   },
   modalCloseBtn: {
     width: 24,

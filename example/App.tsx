@@ -1,17 +1,33 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Image,
+  NativeModules,
   Platform,
   StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
+  TurboModuleRegistry,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LekhaEditor, type ThemeMode } from 'rn-lekha';
 
 const LEKHA_ICON = require('./assets/rn-lekha-icon.png');
+
+function readSafeTopInset(): number {
+  if (Platform.OS === 'web') return 0;
+  try {
+    const mod =
+      TurboModuleRegistry?.get?.('RNCSafeAreaContext') ??
+      (NativeModules as Record<string, any> | undefined)?.RNCSafeAreaContext;
+    const top = mod?.getConstants?.()?.initialWindowMetrics?.insets?.top;
+    if (typeof top === 'number' && Number.isFinite(top) && top > 0) {
+      return top;
+    }
+  } catch {}
+  return Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 0) : 44;
+}
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>('light');
@@ -21,12 +37,7 @@ export default function App() {
   const textColor = isDark ? '#f4f4f5' : '#09090b';
   const borderColor = isDark ? '#27272a' : '#e2e8f0';
 
-  const topInset =
-    Platform.OS === 'android'
-      ? (RNStatusBar.currentHeight ?? 0)
-      : Platform.OS === 'ios'
-        ? 44
-        : 0;
+  const topInset = useMemo(() => readSafeTopInset(), []);
 
   const compactHeaderLeft = (
     <View style={styles.brandRow}>
