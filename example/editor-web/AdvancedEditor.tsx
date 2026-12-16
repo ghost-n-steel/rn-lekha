@@ -400,6 +400,14 @@ export const CustomYouTube = Node.create({
       },
     ];
   },
+  // Atom node: without renderText, getText()/plain-text export drops the
+  // card entirely. Mirror htmlToPlainText: "Title (url)".
+  renderText({ node }) {
+    const src = sanitizeHttpUrl(node.attrs.src);
+    const title = (node.attrs.title || '').trim();
+    if (src && title && title !== src) return `${title} (${src})`;
+    return src || title || 'YouTube Video';
+  },
   renderHTML({ node, HTMLAttributes }) {
     const src = sanitizeHttpUrl(node.attrs.src);
     const videoId =
@@ -712,6 +720,14 @@ export const Bookmark = Node.create({
       },
     ];
   },
+  // Atom node: without renderText, getText()/plain-text export drops the
+  // bookmark entirely. Mirror htmlToPlainText: "Title (url)", de-duplicated.
+  renderText({ node }) {
+    const url = sanitizeHttpUrl(node.attrs.url);
+    const title = (node.attrs.title || '').trim();
+    if (url && title && title !== url) return `${title} (${url})`;
+    return url || title || 'Bookmark';
+  },
   renderHTML({ node, HTMLAttributes }) {
     const url = sanitizeHttpUrl(node.attrs.url);
     const title = node.attrs.title || url || 'Bookmark';
@@ -951,6 +967,12 @@ export const WikiLinkNode = Node.create({
       ['span', { class: 'wikilink-icon' }, '#'],
       node.attrs.title || '',
     ];
+  },
+  // Atom nodes without renderText serialize to '' in getText()/plain-text
+  // export, silently dropping the chip title. Match the rendered chip text.
+  renderText({ node }) {
+    const title = (node.attrs.title || '').trim();
+    return title ? `#${title}` : '';
   },
 });
 
@@ -1249,9 +1271,10 @@ export const AdvancedEditor: React.FC = () => {
           HTMLAttributes: {
             class: 'mention-chip',
           },
-          renderLabel({ node }) {
-            return `@${node.attrs.label ?? node.attrs.id}`;
-          },
+          // No renderLabel: it is deprecated in TipTap v3 and logs a
+          // deprecation warning on every render. The default renderText /
+          // renderHTML already produce `@${label ?? id}`, which is exactly
+          // what the old renderLabel returned.
         }),
         CharacterCount.configure(),
       ],

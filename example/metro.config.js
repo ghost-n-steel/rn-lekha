@@ -25,6 +25,15 @@ const duplicateSingletonBlockRegex = new RegExp(
   `^${rootNodeModulesEscaped}[/\\\\](?:react|react-dom|react-native|react-native-web|react-native-webview|@10play)[/\\\\].*`
 );
 
+// npm installs "rn-lekha": "file:.." as a Windows junction inside
+// example/node_modules that points back at the workspace root. Metro watches
+// the workspace root, so this link creates a recursive tree that makes the
+// file crawler/watcher hang. Resolution already maps rn-lekha to ../src below.
+const rnLekhaLinkPath = path.resolve(projectRoot, 'node_modules', 'rn-lekha');
+const rnLekhaLinkRegex = new RegExp(
+  `^${rnLekhaLinkPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\/g, '[/\\\\]')}(?:[/\\\\].*)?$`
+);
+
 const existingBlockList = config.resolver.blockList;
 const normalizedExistingBlockList = Array.isArray(existingBlockList)
   ? existingBlockList
@@ -35,6 +44,7 @@ const normalizedExistingBlockList = Array.isArray(existingBlockList)
 config.resolver.blockList = [
   ...normalizedExistingBlockList,
   duplicateSingletonBlockRegex,
+  rnLekhaLinkRegex,
 ];
 
 // Force single instance of core libraries
