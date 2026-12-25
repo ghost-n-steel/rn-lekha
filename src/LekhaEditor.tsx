@@ -73,6 +73,7 @@ import {
 import {
   LekhaToolbar,
   LekhaTooltipOverlay,
+  ShowToolbarIcon,
   measureElementRect,
   sanitizeExternalUrl,
   type LekhaToolbarItem,
@@ -485,6 +486,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       exportFormats = ALL_EXPORT_FORMATS,
       autofocus = false,
       toolbarPosition,
+      showToolbarToggle = true,
+      initialToolbarHidden = false,
+      onToolbarHiddenChange,
       editable,
       readOnly = false,
       persistKey = null,
@@ -1278,7 +1282,18 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const copyBtnRef = useRef<any>(null);
     const importBtnRef = useRef<any>(null);
     const exportBtnRef = useRef<any>(null);
+    const showToolbarBtnRef = useRef<any>(null);
     const editorSurfaceRef = useRef<any>(null);
+    const [toolbarHidden, setToolbarHidden] = useState<boolean>(Boolean(initialToolbarHidden));
+    const toolbarHiddenRef = useRef<boolean>(toolbarHidden);
+    toolbarHiddenRef.current = toolbarHidden;
+    const onToolbarHiddenChangeRef = useRef(onToolbarHiddenChange);
+    onToolbarHiddenChangeRef.current = onToolbarHiddenChange;
+    const canShowToolbarToggle =
+      showToolbarToggle && isEditable && effectiveToolbarPosition !== 'hidden';
+    const isToolbarActuallyHidden = canShowToolbarToggle && toolbarHidden;
+    const canShowToolbarToggleRef = useRef<boolean>(canShowToolbarToggle);
+    canShowToolbarToggleRef.current = canShowToolbarToggle;
     const [inlineMenuState, setInlineMenuState] = useState<InlineMenuHostState | null>(null);
     const [editorSurfaceRect, setEditorSurfaceRect] = useState<TooltipRect | null>(null);
     const [inlineRootRect, setInlineRootRect] = useState<TooltipRect | null>(null);
@@ -1293,6 +1308,25 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     }, [editor]);
     const closeInlineMenuInWebViewRef = useRef(closeInlineMenuInWebView);
     closeInlineMenuInWebViewRef.current = closeInlineMenuInWebView;
+    const setToolbarHiddenState = useCallback(
+      (next: boolean) => {
+        if (next) {
+          handleHideTooltip();
+          closeInlineMenuInWebViewRef.current();
+        } else {
+          handleHideTooltip('tb-show-toolbar');
+        }
+        toolbarHiddenRef.current = next;
+        setToolbarHidden(next);
+        onToolbarHiddenChangeRef.current?.(next);
+      },
+      [handleHideTooltip]
+    );
+    const handleToggleToolbarHidden = useCallback(() => {
+      setToolbarHiddenState(!toolbarHiddenRef.current);
+    }, [setToolbarHiddenState]);
+    const handleToggleToolbarHiddenRef = useRef(handleToggleToolbarHidden);
+    handleToggleToolbarHiddenRef.current = handleToggleToolbarHidden;
     const restoreEditorFocusAfterDialog = useCallback(() => {
       if (!isMobile || !isKeyboardUpRef.current) return;
       (editor as any).webviewRef?.current?.requestFocus?.();
@@ -1438,6 +1472,9 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           setImperativeEditable(nextEditable);
           editor.setEditable?.(nextEditable);
         },
+        setToolbarHidden: (nextHidden: boolean) => {
+          setToolbarHiddenState(Boolean(nextHidden));
+        },
         importDocument: performImportDocument,
         insertContent: (content) => {
           hasUserEditedRef.current = true;
@@ -1462,6 +1499,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         readCurrentJSON,
         readCurrentText,
         refreshStats,
+        setToolbarHiddenState,
       ]
     );
 
@@ -1575,6 +1613,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           window.open(safeUrl, '_blank', 'noopener,noreferrer');
         } else {
           Linking.openURL(safeUrl).catch(() => {});
+        }
+      } else if (data.type === 'TOGGLE_TOOLBAR') {
+        if (canShowToolbarToggleRef.current) {
+          handleToggleToolbarHiddenRef.current();
         }
       } else if (data.type === 'COPY_TEXT') {
         const textToCopy = typeof payload.text === 'string' ? payload.text : '';
@@ -1856,6 +1898,33 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         isDark,
       });
     }, [inlineMenuState, isDark, editorSurfaceRect]);
+
+    // Host Web keyboard shortcut (Ctrl+Shift+H / Cmd+Shift+H) to hide/show the formatting toolbar
+    useEffect(() => {
+      if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (
+          !canShowToolbarToggleRef.current ||
+          videoModalVisible ||
+          bookmarkModalVisible ||
+          mobileImportModalVisible ||
+          exportDropdownVisible
+        ) {
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+          e.preventDefault();
+          handleToggleToolbarHiddenRef.current();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [
+      bookmarkModalVisible,
+      exportDropdownVisible,
+      mobileImportModalVisible,
+      videoModalVisible,
+    ]);
 
     // Escape key dismissal for open input modals on Web
     useEffect(() => {
@@ -2492,6 +2561,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             isDark={isDark}
             testIDPrefix={testIDPrefix}
             hidden={false}
+            showToolbarToggle={canShowToolbarToggle}
+            onHideToolbar={handleToggleToolbarHidden}
           />
         </View>
       );
@@ -2883,7 +2954,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         <EditorKeyboardAvoidingView
           style={dynamicHeight ? styles.keyboardAvoidingDynamic : styles.keyboardAvoiding}
         >
-          {effectiveToolbarPosition === 'top' && isEditable && renderToolbar('top')}
+          {effectiveToolbarPosition === 'top' &&
+            isEditable &&
+            !isToolbarActuallyHidden &&
+            renderToolbar('top')}
 
           <View
             ref={editorSurfaceRef}
@@ -2899,7 +2973,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
               {
                 backgroundColor: editorSurfaceBg,
                 paddingBottom:
-                  effectiveToolbarPosition !== 'bottom' || !isEditable
+                  effectiveToolbarPosition !== 'bottom' || !isEditable || isToolbarActuallyHidden
                     ? activeBottomSafeInset
                     : 0,
               },
@@ -2916,6 +2990,63 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 ? ({ allowTransparency: 'true' } as any)
                 : {})}
             />
+
+            {/* Single icon-only Show Toolbar restore button when collapsed */}
+            {isToolbarActuallyHidden && (
+              <TouchableOpacity
+                ref={showToolbarBtnRef}
+                testID={`${testIDPrefix}-toolbar-show-btn`}
+                onPress={handleToggleToolbarHidden}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Show toolbar"
+                style={[
+                  styles.toolbarRestoreIconBtn,
+                  effectiveToolbarPosition === 'bottom'
+                    ? {
+                        bottom: effectiveShowStatsBar ? 44 : activeBottomSafeInset + 10,
+                        right: 10,
+                      }
+                    : {
+                        top: 6,
+                        right: 8,
+                      },
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(24, 24, 27, 0.92)'
+                      : 'rgba(255, 255, 255, 0.94)',
+                    borderColor,
+                  },
+                ]}
+                {...(Platform.OS === 'web'
+                  ? {
+                      onMouseDown: (e: any) => e.preventDefault(),
+                      onMouseEnter: () => {
+                        hoveredTooltipIdRef.current = 'tb-show-toolbar';
+                        measureElementRect(showToolbarBtnRef.current).then((rect) => {
+                          if (!rect || hoveredTooltipIdRef.current !== 'tb-show-toolbar') return;
+                          handleShowTooltip({
+                            id: 'tb-show-toolbar',
+                            title: 'Show toolbar',
+                            description: 'Restore the formatting toolbar',
+                            shortcut: 'Ctrl+Shift+H',
+                            preferredPlacement:
+                              effectiveToolbarPosition === 'bottom' ? 'above' : 'below',
+                            rect,
+                          });
+                        });
+                      },
+                      onMouseLeave: () => handleHideTooltip('tb-show-toolbar'),
+                    }
+                  : {})}
+              >
+                <ShowToolbarIcon
+                  color={isDark ? '#e4e4e7' : '#334155'}
+                  size={17}
+                  placement={effectiveToolbarPosition === 'bottom' ? 'bottom' : 'top'}
+                />
+              </TouchableOpacity>
+            )}
 
             {/* Floating Bottom-Right Word & Character Counter (Web only) */}
             {effectiveShowStatsBar && (
@@ -2940,7 +3071,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             )}
           </View>
 
-          {effectiveToolbarPosition === 'bottom' && isEditable && renderToolbar('bottom')}
+          {effectiveToolbarPosition === 'bottom' &&
+            isEditable &&
+            !isToolbarActuallyHidden &&
+            renderToolbar('bottom')}
         </EditorKeyboardAvoidingView>
 
         {/* Directional Web Hover Tooltip Overlay */}
@@ -3692,6 +3826,21 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 40,
     borderTopWidth: 1,
+  },
+  toolbarRestoreIconBtn: {
+    position: 'absolute',
+    zIndex: 30,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 4,
   },
   dropdownOverlayRoot: {
     flex: 1,

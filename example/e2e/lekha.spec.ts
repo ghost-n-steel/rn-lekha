@@ -546,4 +546,113 @@ test.describe('rn-lekha E2E', () => {
     expect(overflow.scrollW).toBeLessThanOrEqual(overflow.innerW);
     await saveShot(page, 'pw-05-mobile.png');
   });
+
+  test('9. Hide/Show toolbar icon, Ctrl+Shift+H shortcut, compact gati-style box, and 375px mobile', async ({
+    page,
+  }) => {
+    const frame = await openEditor(page, '/');
+    const toolbar = page.getByTestId('lekha-toolbar');
+    const hideBtn = page.getByTestId('lekha-toolbar-hide-btn');
+    const showBtn = page.getByTestId('lekha-toolbar-show-btn');
+    const tooltip = page.getByTestId('lekha-tooltip');
+
+    await expect(toolbar).toBeVisible();
+    await expect(hideBtn).toBeVisible();
+    await expect(showBtn).toBeHidden();
+
+    // Hide button is pinned to the right edge of the toolbar
+    const toolbarBox = await toolbar.boundingBox();
+    const hideBox = await hideBtn.boundingBox();
+    expect(toolbarBox).not.toBeNull();
+    expect(hideBox).not.toBeNull();
+    expect(toolbarBox!.x + toolbarBox!.width - (hideBox!.x + hideBox!.width)).toBeLessThanOrEqual(20);
+
+    // Hover tooltip shows Hide toolbar + Ctrl+Shift+H
+    await hideBtn.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText('Hide toolbar');
+    await expect(tooltip).toContainText('Ctrl+Shift+H');
+    await saveShot(page, 'pw-06-toolbar-hide-btn.png');
+
+    // Measure iframe height before hide -> must grow after hide
+    const iframe = page.locator('iframe');
+    const beforeH = (await iframe.boundingBox())!.height;
+    await hideBtn.click();
+    await expect(toolbar).toBeHidden();
+    await expect(showBtn).toBeVisible();
+    await page.waitForTimeout(200);
+    const afterH = (await iframe.boundingBox())!.height;
+    expect(afterH).toBeGreaterThan(beforeH + 20);
+
+    // Show icon tooltip shows Show toolbar + Ctrl+Shift+H
+    await showBtn.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText('Show toolbar');
+    await expect(tooltip).toContainText('Ctrl+Shift+H');
+    await saveShot(page, 'pw-07-toolbar-hidden-light.png');
+
+    // Dark mode while hidden
+    await page.getByTestId('demo-theme-toggle').click();
+    await page.waitForTimeout(250);
+    await saveShot(page, 'pw-08-toolbar-hidden-dark.png');
+    await page.getByTestId('demo-theme-toggle').click();
+    await page.waitForTimeout(200);
+
+    // Click Show button restores toolbar
+    await showBtn.click();
+    await expect(toolbar).toBeVisible();
+    await expect(showBtn).toBeHidden();
+
+    // Ctrl+Shift+H toggles from inside the TipTap iframe
+    await frame.locator('.ProseMirror').click();
+    await page.keyboard.press('Control+Shift+H');
+    await expect(toolbar).toBeHidden();
+    await expect(showBtn).toBeVisible();
+    await page.keyboard.press('Control+Shift+H');
+    await expect(toolbar).toBeVisible();
+    await expect(showBtn).toBeHidden();
+
+    // Compact gati-style composer (?compact=1): Show icon stays inside clipped card and typing works
+    const compactFrame = await openEditor(page, '/?compact=1');
+    await expect(hideBtn).toBeVisible();
+    await hideBtn.click();
+    await expect(toolbar).toBeHidden();
+    await expect(showBtn).toBeVisible();
+    const compactCardBox = await page.getByTestId('demo-compact-card').boundingBox();
+    const compactShowBox = await showBtn.boundingBox();
+    expect(compactCardBox).not.toBeNull();
+    expect(compactShowBox).not.toBeNull();
+    expect(compactShowBox!.x).toBeGreaterThanOrEqual(compactCardBox!.x);
+    expect(compactShowBox!.y).toBeGreaterThanOrEqual(compactCardBox!.y);
+    expect(compactShowBox!.x + compactShowBox!.width).toBeLessThanOrEqual(
+      compactCardBox!.x + compactCardBox!.width
+    );
+    expect(compactShowBox!.y + compactShowBox!.height).toBeLessThanOrEqual(
+      compactCardBox!.y + compactCardBox!.height
+    );
+    await compactFrame.locator('.ProseMirror').click();
+    await page.keyboard.type('Compact writing space!');
+    await expect(compactFrame.locator('.ProseMirror')).toContainText('Compact writing space!');
+    await saveShot(page, 'pw-09-toolbar-hidden-compact.png');
+    await showBtn.click();
+    await expect(toolbar).toBeVisible();
+
+    // Mobile 375x812: hiding toolbar has no horizontal overflow and Show icon stays below header
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openEditor(page, '/');
+    await expect(hideBtn).toBeVisible();
+    await hideBtn.click();
+    await expect(toolbar).toBeHidden();
+    await expect(showBtn).toBeVisible();
+    const mobileHeaderBox = await page.getByTestId('lekha-header-bar').boundingBox();
+    const mobileShowBox = await showBtn.boundingBox();
+    expect(mobileHeaderBox).not.toBeNull();
+    expect(mobileShowBox).not.toBeNull();
+    expect(mobileShowBox!.y).toBeGreaterThanOrEqual(mobileHeaderBox!.y + mobileHeaderBox!.height);
+    const mobileOverflow = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    expect(mobileOverflow.scrollW).toBeLessThanOrEqual(mobileOverflow.innerW);
+  });
 });

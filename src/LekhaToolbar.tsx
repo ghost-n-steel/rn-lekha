@@ -284,6 +284,148 @@ export const LekhaTooltipOverlay: React.FC<{
   );
 };
 
+export interface ToolbarToggleIconProps {
+  color: string;
+  size?: number;
+  placement?: 'top' | 'bottom';
+}
+
+/**
+ * Pure-View vector icons matching rn-bahi's 20x20 grid toolbar hide/show glyphs.
+ * Zero extra dependencies or image assets across iOS, Android, and Web.
+ */
+export const HideToolbarIcon: React.FC<ToolbarToggleIconProps> = ({
+  color,
+  size = 18,
+  placement = 'top',
+}) => {
+  const k = size / 20;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        position: 'relative',
+        transform: placement === 'bottom' ? [{ rotate: '180deg' }] : undefined,
+      }}
+    >
+      <View
+        style={{
+          position: 'absolute',
+          left: 3.5 * k,
+          top: 5 * k,
+          width: 13 * k,
+          height: 10.5 * k,
+          borderRadius: 2 * k,
+          borderWidth: Math.max(1, 1.8 * k),
+          borderColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: 5 * k,
+          top: 6.5 * k,
+          width: 10 * k,
+          height: 3 * k,
+          borderRadius: 1 * k,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: (8.4 - 1.9) * k,
+          top: (12.6 - 0.9) * k,
+          width: 3.8 * k,
+          height: Math.max(1, 1.8 * k),
+          borderRadius: 0.9 * k,
+          backgroundColor: color,
+          transform: [{ rotate: '-45deg' }],
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: (11.6 - 1.9) * k,
+          top: (12.6 - 0.9) * k,
+          width: 3.8 * k,
+          height: Math.max(1, 1.8 * k),
+          borderRadius: 0.9 * k,
+          backgroundColor: color,
+          transform: [{ rotate: '45deg' }],
+        }}
+      />
+    </View>
+  );
+};
+
+export const ShowToolbarIcon: React.FC<ToolbarToggleIconProps> = ({
+  color,
+  size = 18,
+  placement = 'top',
+}) => {
+  const k = size / 20;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        position: 'relative',
+        transform: placement === 'bottom' ? [{ rotate: '180deg' }] : undefined,
+      }}
+    >
+      <View
+        style={{
+          position: 'absolute',
+          left: 3.5 * k,
+          top: 5 * k,
+          width: 13 * k,
+          height: 10.5 * k,
+          borderRadius: 2 * k,
+          borderWidth: Math.max(1, 1.8 * k),
+          borderColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: (10 - 4.75) * k,
+          top: (7.8 - 0.9) * k,
+          width: 9.5 * k,
+          height: Math.max(1, 1.8 * k),
+          borderRadius: 0.9 * k,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: (8.4 - 1.9) * k,
+          top: (11.4 - 0.9) * k,
+          width: 3.8 * k,
+          height: Math.max(1, 1.8 * k),
+          borderRadius: 0.9 * k,
+          backgroundColor: color,
+          transform: [{ rotate: '45deg' }],
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: (11.6 - 1.9) * k,
+          top: (11.4 - 0.9) * k,
+          width: 3.8 * k,
+          height: Math.max(1, 1.8 * k),
+          borderRadius: 0.9 * k,
+          backgroundColor: color,
+          transform: [{ rotate: '-45deg' }],
+        }}
+      />
+    </View>
+  );
+};
+
 interface TooltipButtonProps {
   id: string;
   title: string;
@@ -353,6 +495,7 @@ export const TooltipTouchable: React.FC<TooltipButtonProps> = ({
   const webHandlers =
     Platform.OS === 'web'
       ? {
+          ...keepEditorFocus,
           onMouseEnter: show,
           onMouseLeave: hide,
           onFocus: show,
@@ -649,6 +792,8 @@ export interface LekhaToolbarProps {
   isDark?: boolean;
   testIDPrefix?: string;
   hidden?: boolean;
+  showToolbarToggle?: boolean;
+  onHideToolbar?: () => void;
 }
 
 export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
@@ -663,6 +808,8 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
   isDark = false,
   testIDPrefix = 'lekha',
   hidden = false,
+  showToolbarToggle = false,
+  onHideToolbar,
 }) => {
   const editorState = useBridgeState(editor);
   const { isKeyboardUp } = useKeyboard();
@@ -786,6 +933,16 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
     );
   }
 
+  const flattenedToolbarBody = StyleSheet.flatten(editor.theme.toolbar.toolbarBody);
+  const toolbarBgColor =
+    (flattenedToolbarBody && typeof flattenedToolbarBody === 'object'
+      ? (flattenedToolbarBody as { backgroundColor?: string }).backgroundColor
+      : undefined) ?? (isDark ? '#18181b' : '#ffffff');
+  const toggleIconColor = isDark ? '#e4e4e7' : '#334155';
+  const toggleDividerColor = isDark ? '#27272a' : '#e2e8f0';
+  const canShowHideBtn = Boolean(showToolbarToggle && onHideToolbar);
+  const iconPlacement: 'top' | 'bottom' = toolbarPosition === 'bottom' ? 'bottom' : 'top';
+
   if (Platform.OS === 'web') {
     return (
       <View style={styles.webToolbarBar}>
@@ -812,16 +969,41 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
             />
           ))}
         </ScrollView>
+        {canShowHideBtn && (
+          <View style={[styles.toolbarRightPin, { backgroundColor: toolbarBgColor }]}>
+            <View
+              style={[
+                styles.toolbarRightDivider,
+                { backgroundColor: toggleDividerColor },
+              ]}
+            />
+            <TooltipTouchable
+              id="tb-hide-toolbar"
+              testID={`${testIDPrefix}-toolbar-hide-btn`}
+              title="Hide toolbar"
+              description="Collapse the formatting toolbar for more writing space"
+              shortcut="Ctrl+Shift+H"
+              preferredPlacement={preferredTooltipPlacement}
+              onShowTooltip={onShowTooltip}
+              onHideTooltip={onHideTooltip}
+              onTooltipHoverStart={onTooltipHoverStart}
+              onPress={onHideToolbar!}
+              style={styles.toolbarHideBtn}
+              accessibilityLabel="Hide toolbar"
+            >
+              <HideToolbarIcon
+                color={toggleIconColor}
+                size={18}
+                placement={iconPlacement}
+              />
+            </TooltipTouchable>
+          </View>
+        )}
       </View>
     );
   }
 
   const showKeyboardDismissBtn = isBottomToolbar && isKeyboardUp;
-  const flattenedToolbarBody = StyleSheet.flatten(editor.theme.toolbar.toolbarBody);
-  const toolbarBgColor =
-    (flattenedToolbarBody && typeof flattenedToolbarBody === 'object'
-      ? (flattenedToolbarBody as { backgroundColor?: string }).backgroundColor
-      : undefined) ?? (isDark ? '#18181b' : '#ffffff');
 
   return (
     <View
@@ -851,7 +1033,7 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
         keyboardShouldPersistTaps="always"
         onScrollBeginDrag={() => onHideTooltip()}
       />
-      {showKeyboardDismissBtn && (
+      {(canShowHideBtn || showKeyboardDismissBtn) && (
         <View
           style={[
             styles.dismissKeyboardWrap,
@@ -861,26 +1043,44 @@ export const LekhaToolbar: React.FC<LekhaToolbarProps> = ({
           <View
             style={[
               styles.dismissKeyboardDivider,
-              { backgroundColor: isDark ? '#27272a' : '#e2e8f0' },
+              { backgroundColor: toggleDividerColor },
             ]}
           />
-          <TouchableOpacity
-            testID={`${testIDPrefix}-dismiss-keyboard-btn`}
-            style={styles.dismissKeyboardBtn}
-            onPress={() => {
-              Keyboard.dismiss();
-              editor.blur();
-            }}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Hide keyboard"
-          >
-            <Image
-              source={Images.keyboard}
-              style={[editor.theme.toolbar.icon, styles.dismissKeyboardIcon]}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
+          {canShowHideBtn && (
+            <TouchableOpacity
+              testID={`${testIDPrefix}-toolbar-hide-btn`}
+              style={styles.toolbarHideBtn}
+              onPress={onHideToolbar}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Hide toolbar"
+            >
+              <HideToolbarIcon
+                color={toggleIconColor}
+                size={18}
+                placement={iconPlacement}
+              />
+            </TouchableOpacity>
+          )}
+          {showKeyboardDismissBtn && (
+            <TouchableOpacity
+              testID={`${testIDPrefix}-dismiss-keyboard-btn`}
+              style={styles.dismissKeyboardBtn}
+              onPress={() => {
+                Keyboard.dismiss();
+                editor.blur();
+              }}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Hide keyboard"
+            >
+              <Image
+                source={Images.keyboard}
+                style={[editor.theme.toolbar.icon, styles.dismissKeyboardIcon]}
+                resizeMode="contain"
+              />
+            </TouchableOpacity>
+          )}
         </View>
       )}
     </View>
@@ -915,6 +1115,24 @@ const styles = StyleSheet.create({
   },
   webToolbarItems: {
     flexDirection: 'row',
+  },
+  toolbarRightPin: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: 4,
+    flexShrink: 0,
+  },
+  toolbarRightDivider: {
+    width: 1,
+    height: 20,
+    marginHorizontal: 3,
+  },
+  toolbarHideBtn: {
+    height: 36,
+    width: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
   },
   nativeToolbarContainer: {
     flexDirection: 'row',

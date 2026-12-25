@@ -42,6 +42,17 @@ export declare const LekhaTooltipOverlay: React.FC<{
     isDark: boolean;
     testIDPrefix?: string;
 }>;
+export interface ToolbarToggleIconProps {
+    color: string;
+    size?: number;
+    placement?: 'top' | 'bottom';
+}
+/**
+ * Pure-View vector icons matching rn-bahi's 20x20 grid toolbar hide/show glyphs.
+ * Zero extra dependencies or image assets across iOS, Android, and Web.
+ */
+export declare const HideToolbarIcon: React.FC<ToolbarToggleIconProps>;
+export declare const ShowToolbarIcon: React.FC<ToolbarToggleIconProps>;
 interface TooltipButtonProps {
     id: string;
     title: string;
@@ -72,6 +83,8 @@ export interface LekhaToolbarProps {
     isDark?: boolean;
     testIDPrefix?: string;
     hidden?: boolean;
+    showToolbarToggle?: boolean;
+    onHideToolbar?: () => void;
 }
 export declare const LekhaToolbar: React.FC<LekhaToolbarProps>;
 export {};
