@@ -47,11 +47,12 @@ import {
   shareExportedDocumentOnMobile,
 } from './nativeBridge';
 import { editorHtml } from './editorHtml';
+import { getLekhaThemeCss } from './lekhaTheme';
 import {
-  DEFAULT_MENTIONS,
-  DEFAULT_WIKILINKS,
-  getLekhaThemeCss,
-} from './lekhaTheme';
+  createWebInlineMenuHost,
+  type InlineMenuHostState,
+  type WebInlineMenuHostHandle,
+} from './inlineMenuWebHost';
 import {
   EXPORT_FORMAT_META,
   buildExportPayloadAsync,
@@ -88,7 +89,9 @@ import type {
   LekhaImportFormat,
   LekhaImportOptions,
   LekhaImportedResult,
+  MentionItem,
   ToolbarPosition,
+  WikiLinkItem,
 } from './types';
 
 const ICON_CODEBLOCK = require('./assets/icons/codeblock.png');
@@ -100,9 +103,63 @@ const ICON_MENTION = require('./assets/icons/mention.png');
 const ICON_WIKILINK = require('./assets/icons/wikilink.png');
 
 const ALL_EXPORT_FORMATS: LekhaDocumentFormat[] = ['docx', 'pdf', 'json', 'markdown', 'html', 'text'];
+const EMPTY_MENTIONS: MentionItem[] = [];
+const EMPTY_WIKILINKS: WikiLinkItem[] = [];
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+function extractYoutubeVideoId(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return YOUTUBE_VIDEO_ID_RE.test(seg) ? seg : '';
+    }
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
+      if (parsed.pathname === '/watch') {
+        const v = (parsed.searchParams.get('v') || '').trim();
+        return YOUTUBE_VIDEO_ID_RE.test(v) ? v : '';
+      }
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        (parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live' || parts[0] === 'v')
+      ) {
+        return YOUTUBE_VIDEO_ID_RE.test(parts[1]) ? parts[1] : '';
+      }
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
 const RPC_SAFETY_TIMEOUT_MS = 4000;
 const PRESENCE_STALE_MS = 35000;
 const TENTAP_CONTROLLER_SYMBOL = Symbol.for('@10play/tentap-editor/controller');
+
+function injectLekhaBootIntoHtml(
+  html: string,
+  themeCss: string,
+  bootPayload: Record<string, unknown>
+): string {
+  const safeCss = themeCss.replace(/<\/style/gi, '<\\/style');
+  const safeJson = JSON.stringify(bootPayload)
+    .replace(/<\//g, '<\\/')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const snippet = `<style data-tag="rn-lekha-theme-css">${safeCss}</style><script>window.__LEKHA_BOOT__=${safeJson};</script>`;
+  const headCloseIdx = html.toLowerCase().lastIndexOf('</head>');
+  if (headCloseIdx !== -1) {
+    return `${html.slice(0, headCloseIdx)}${snippet}${html.slice(headCloseIdx)}`;
+  }
+  return `${snippet}${html}`;
+}
 
 const COLLABORATOR_PALETTE = [
   '#6366f1',
@@ -419,8 +476,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       isDark = false,
       initialContent = '<p></p>',
       placeholder,
-      mentions = DEFAULT_MENTIONS,
-      wikiLinks = DEFAULT_WIKILINKS,
+      mentions = EMPTY_MENTIONS,
+      wikiLinks = EMPTY_WIKILINKS,
       showStatsBar,
       showExportImport = true,
       headerLeft,
@@ -626,7 +683,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             backgroundColor: isDark ? '#312e81' : '#e0e7ff',
           },
           iconWrapperDisabled: {
-            opacity: 0.4,
+            opacity: 0.58,
           },
           icon: {
             height: 20,
@@ -637,7 +694,7 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             tintColor: isDark ? '#818cf8' : '#4f46e5',
           },
           iconDisabled: {
-            tintColor: isDark ? '#52525b' : '#cbd5e1',
+            tintColor: isDark ? '#71717a' : '#94a3b8',
           },
           linkBarTheme: {
             ...base.toolbar.linkBarTheme,
@@ -854,9 +911,28 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       }
     }, [emitLocalPresence]);
 
-    // Initialize editor bridge with custom bundled TipTap runtime & RPC safety timeout
+    // Initialize editor bridge with custom bundled TipTap runtime, frame-0 CSS & boot config (memoized once!)
+    const initialCustomSource = useMemo(() => {
+      const initialThemeCss = getLekhaThemeCss(isDark, {
+        isMobile,
+        placeholder,
+        backgroundColor: editorSurfaceBg,
+        contentPadding,
+        minHeight,
+        dynamicHeight,
+        customCss,
+      });
+      return injectLekhaBootIntoHtml(editorHtml, initialThemeCss, {
+        mentions,
+        wikiLinks,
+        isMobile,
+        useHostInlineMenu: true,
+      });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     const editor: EditorBridge = useEditorBridge({
-      customSource: editorHtml,
+      customSource: initialCustomSource,
       autofocus,
       dynamicHeight,
       editable: isEditable,
@@ -1202,7 +1278,15 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
     const copyBtnRef = useRef<any>(null);
     const importBtnRef = useRef<any>(null);
     const exportBtnRef = useRef<any>(null);
+    const editorSurfaceRef = useRef<any>(null);
+    const [inlineMenuState, setInlineMenuState] = useState<InlineMenuHostState | null>(null);
+    const [editorSurfaceRect, setEditorSurfaceRect] = useState<TooltipRect | null>(null);
+    const [inlineRootRect, setInlineRootRect] = useState<TooltipRect | null>(null);
+    const webInlineMenuHostRef = useRef<WebInlineMenuHostHandle | null>(null);
+    const editorBridgeRef = useRef<EditorBridge>(editor);
+    editorBridgeRef.current = editor;
     const closeInlineMenuInWebView = useCallback(() => {
+      setInlineMenuState(null);
       editor.injectJS?.(
         'if (window.tiptapCloseInlineMenu) { window.tiptapCloseInlineMenu(); } true;'
       );
@@ -1407,11 +1491,16 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       editor,
     ]);
 
-    // Sync custom mentions, wikiLinks & mobile mode to the inline menu runtime
+    // Sync custom mentions, wikiLinks, host overlay mode & mobile mode to the inline menu runtime
     const applySuggestions = useCallback(() => {
       editor.injectJS?.(`
         if (window.tiptapSetSuggestions) {
-          window.tiptapSetSuggestions(${JSON.stringify({ mentions, wikiLinks, isMobile })});
+          window.tiptapSetSuggestions(${JSON.stringify({
+            mentions,
+            wikiLinks,
+            isMobile,
+            useHostInlineMenu: true,
+          })});
         }
         true;
       `);
@@ -1492,6 +1581,52 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
         if (textToCopy) {
           void copyStringToClipboard(textToCopy);
         }
+      } else if (data.type === 'INLINE_MENU_STATE') {
+        if (!payload.open) {
+          setInlineMenuState(null);
+          return;
+        }
+        const rawRect = payload.caretRect || {};
+        const nextState: InlineMenuHostState = {
+          open: true,
+          mode:
+            payload.mode === 'mention' || payload.mode === 'wikilink'
+              ? payload.mode
+              : 'slash',
+          triggerChar:
+            payload.triggerChar === '/' ||
+            payload.triggerChar === '@' ||
+            payload.triggerChar === '[[' ||
+            payload.triggerChar === '#'
+              ? payload.triggerChar
+              : null,
+          query: typeof payload.query === 'string' ? payload.query : '',
+          selectedIndex:
+            typeof payload.selectedIndex === 'number' ? payload.selectedIndex : 0,
+          caretRect: {
+            left: typeof rawRect.left === 'number' ? rawRect.left : 24,
+            caretLeft:
+              typeof rawRect.caretLeft === 'number'
+                ? rawRect.caretLeft
+                : typeof rawRect.left === 'number'
+                ? rawRect.left
+                : 24,
+            top: typeof rawRect.top === 'number' ? rawRect.top : 24,
+            bottom: typeof rawRect.bottom === 'number' ? rawRect.bottom : 48,
+            right: typeof rawRect.right === 'number' ? rawRect.right : 24,
+            lineHeight: typeof rawRect.lineHeight === 'number' ? rawRect.lineHeight : 24,
+          },
+          items: Array.isArray(payload.items) ? payload.items : [],
+        };
+        setInlineMenuState(nextState);
+        measureElementRect(editorSurfaceRef.current).then((rect) => {
+          if (rect) setEditorSurfaceRect(rect);
+        });
+        if (Platform.OS !== 'web') {
+          measureElementRect(rootViewRef.current).then((rect) => {
+            if (rect) setInlineRootRect(rect);
+          });
+        }
       }
     }, []);
 
@@ -1529,8 +1664,10 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
 
     const handleInsertYoutube = useCallback(() => {
       const cleanUrl = sanitizeExternalUrl(videoUrl.trim(), { allowMailtoTel: false });
-      if (!cleanUrl) {
-        setVideoError('Enter a valid http:// or https:// YouTube URL.');
+      if (!cleanUrl || !extractYoutubeVideoId(cleanUrl)) {
+        setVideoError(
+          'Enter a valid YouTube video URL (e.g. youtube.com/watch?v=... or youtu.be/...).'
+        );
         return;
       }
       const cleanTitle = videoTitle.trim();
@@ -1684,6 +1821,41 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
       useInTreeInputOverlay,
       videoModalVisible,
     ]);
+
+    // Keep Web host inline menu portal synced with document.body (escapes compact/overflow-hidden containers)
+    useEffect(() => {
+      if (Platform.OS !== 'web') return;
+      if (!webInlineMenuHostRef.current) {
+        webInlineMenuHostRef.current = createWebInlineMenuHost({
+          onSelect: (itemId) => {
+            editorBridgeRef.current.injectJS?.(
+              `if (window.tiptapSelectInlineMenuItem) { window.tiptapSelectInlineMenuItem(${JSON.stringify(itemId)}); } true;`
+            );
+          },
+          onHover: (idx) => {
+            editorBridgeRef.current.injectJS?.(
+              `if (window.tiptapHoverInlineMenuItem) { window.tiptapHoverInlineMenuItem(${Number(idx)}); } true;`
+            );
+          },
+          onClose: () => {
+            closeInlineMenuInWebViewRef.current();
+          },
+        });
+      }
+      return () => {
+        webInlineMenuHostRef.current?.destroy();
+        webInlineMenuHostRef.current = null;
+      };
+    }, []);
+
+    useEffect(() => {
+      if (Platform.OS !== 'web' || !webInlineMenuHostRef.current) return;
+      webInlineMenuHostRef.current.update({
+        state: inlineMenuState,
+        anchorEl: editorSurfaceRef.current,
+        isDark,
+      });
+    }, [inlineMenuState, isDark, editorSurfaceRect]);
 
     // Escape key dismissal for open input modals on Web
     useEffect(() => {
@@ -2714,6 +2886,14 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
           {effectiveToolbarPosition === 'top' && isEditable && renderToolbar('top')}
 
           <View
+            ref={editorSurfaceRef}
+            onLayout={() => {
+              if (inlineMenuState?.open) {
+                measureElementRect(editorSurfaceRef.current).then((rect) => {
+                  if (rect) setEditorSurfaceRect(rect);
+                });
+              }
+            }}
             style={[
               dynamicHeight ? styles.editorContainerDynamic : styles.editorContainer,
               {
@@ -2753,7 +2933,8 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
                 ]}
               >
                 <Text style={[styles.statsFloatingText, { color: subtextColor }]} numberOfLines={1}>
-                  {stats.words} words • {stats.chars} characters
+                  {stats.words} {stats.words === 1 ? 'word' : 'words'} • {stats.chars}{' '}
+                  {stats.chars === 1 ? 'character' : 'characters'}
                 </Text>
               </View>
             )}
@@ -2941,6 +3122,174 @@ export const LekhaEditor = forwardRef<LekhaEditorRef, LekhaEditorProps>(
             </View>
           </View>
         </Modal>
+
+        {/* Mobile Host-Rendered Inline Menu Overlay (escapes WebView bounds without closing keyboard) */}
+        {isMobile &&
+          inlineMenuState?.open &&
+          (() => {
+            const menuWidth = Math.min(296, Math.max(220, winW - 16));
+            const rootOffsetX = inlineRootRect?.x ?? 0;
+            const rootOffsetY = inlineRootRect?.y ?? 0;
+            const rootH = inlineRootRect?.height ?? winH;
+            const relEditorLeft = (editorSurfaceRect?.x ?? rootOffsetX) - rootOffsetX;
+            const relEditorTop = (editorSurfaceRect?.y ?? rootOffsetY) - rootOffsetY;
+            const caretX =
+              relEditorLeft +
+              (inlineMenuState.caretRect.caretLeft ?? inlineMenuState.caretRect.left);
+            const caretTop = relEditorTop + inlineMenuState.caretRect.top;
+            const caretBottom = relEditorTop + inlineMenuState.caretRect.bottom;
+            const visibleBottom =
+              isKeyboardUp && keyboardTop !== null
+                ? Math.min(rootH, keyboardTop - rootOffsetY) - 8
+                : Math.max(120, rootH - activeBottomSafeInset - 8);
+            const spaceBelow = Math.max(0, visibleBottom - caretBottom - 6);
+            const spaceAbove = Math.max(0, caretTop - 12);
+            const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+            const availableHeight = openAbove ? spaceAbove : spaceBelow;
+            const maxListHeight = Math.min(280, Math.max(110, availableHeight - 16));
+            const left = Math.max(8, Math.min(caretX, winW - menuWidth - 8));
+            const menuBg = isDark ? '#1f1f22' : '#ffffff';
+            const menuBorder = isDark ? '#323236' : '#e2e8f0';
+            const menuMuted = isDark ? '#8e8e93' : '#64748b';
+            const sectionOrder =
+              inlineMenuState.mode === 'mention'
+                ? ['Mention member']
+                : inlineMenuState.mode === 'wikilink'
+                ? ['Link note / page']
+                : ['Basic blocks', 'Blocks', 'Media'];
+            const emptyLabel =
+              inlineMenuState.mode === 'mention'
+                ? 'No matching members'
+                : inlineMenuState.mode === 'wikilink'
+                ? 'No matching pages'
+                : 'No matching blocks';
+            const grouped = sectionOrder
+              .map((title) => ({
+                title,
+                items: inlineMenuState.items.filter((it) => it.category === title),
+              }))
+              .filter((g) => g.items.length > 0);
+
+            return (
+              <View
+                testID={`${testIDPrefix}-inline-menu`}
+                pointerEvents="box-none"
+                style={styles.mobileInlineMenuShell}
+              >
+                <View
+                  style={[
+                    styles.mobileInlineMenuCard,
+                    {
+                      width: menuWidth,
+                      left,
+                      backgroundColor: menuBg,
+                      borderColor: menuBorder,
+                    },
+                    openAbove
+                      ? { bottom: Math.max(8, rootH - caretTop + 6) }
+                      : { top: Math.max(8, caretBottom + 6) },
+                  ]}
+                >
+                  <ScrollView
+                    style={{ maxHeight: maxListHeight }}
+                    contentContainerStyle={styles.mobileInlineMenuScrollContent}
+                    keyboardShouldPersistTaps="always"
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                  >
+                    {grouped.length === 0 ? (
+                      <Text style={[styles.mobileInlineMenuEmpty, { color: menuMuted }]}>
+                        {emptyLabel}
+                      </Text>
+                    ) : (
+                      grouped.map((section, sIdx) => (
+                        <View
+                          key={section.title}
+                          style={
+                            sIdx > 0
+                              ? [styles.mobileInlineMenuSectionSep, { borderTopColor: menuBorder }]
+                              : undefined
+                          }
+                        >
+                          <Text
+                            style={[styles.mobileInlineMenuSectionTitle, { color: menuMuted }]}
+                          >
+                            {section.title}
+                          </Text>
+                          {section.items.map((item) => (
+                            <TouchableOpacity
+                              key={item.id}
+                              testID={`${testIDPrefix}-inline-menu-item-${item.id}`}
+                              activeOpacity={0.65}
+                              style={styles.mobileInlineMenuItem}
+                              onPress={() => {
+                                editor.injectJS?.(
+                                  `if (window.tiptapSelectInlineMenuItem) { window.tiptapSelectInlineMenuItem(${JSON.stringify(item.id)}); } true;`
+                                );
+                              }}
+                            >
+                              <View style={styles.mobileInlineMenuLeft}>
+                                <View
+                                  style={[
+                                    styles.mobileInlineMenuIcon,
+                                    inlineMenuState.mode === 'mention'
+                                      ? styles.mobileInlineMenuMentionAvatar
+                                      : inlineMenuState.mode === 'wikilink'
+                                      ? {
+                                          backgroundColor: isDark ? '#1e1b4b' : '#e0e7ff',
+                                        }
+                                      : {
+                                          backgroundColor: isDark ? '#27272a' : '#f1f5f9',
+                                        },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.mobileInlineMenuIconText,
+                                      inlineMenuState.mode === 'mention'
+                                        ? { color: '#ffffff', fontSize: 10 }
+                                        : inlineMenuState.mode === 'wikilink'
+                                        ? {
+                                            color: isDark ? '#c7d2fe' : '#4f46e5',
+                                            fontWeight: '800',
+                                          }
+                                        : { color: isDark ? '#d4d4d8' : '#334155' },
+                                    ]}
+                                  >
+                                    {item.iconText}
+                                  </Text>
+                                </View>
+                                <Text
+                                  style={[styles.mobileInlineMenuLabel, { color: textColor }]}
+                                  numberOfLines={1}
+                                >
+                                  {item.label}
+                                </Text>
+                              </View>
+                              {item.shortcut ? (
+                                <Text
+                                  style={[styles.mobileInlineMenuShortcut, { color: menuMuted }]}
+                                >
+                                  {item.shortcut}
+                                </Text>
+                              ) : item.meta ? (
+                                <Text
+                                  style={[styles.mobileInlineMenuMeta, { color: menuMuted }]}
+                                  numberOfLines={1}
+                                >
+                                  {item.meta}
+                                </Text>
+                              ) : null}
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      ))
+                    )}
+                  </ScrollView>
+                </View>
+              </View>
+            );
+          })()}
 
         {/* Mobile Quick Import Sheet (only when no native picker is available) */}
         <LekhaInputDialog
@@ -3186,11 +3535,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',
+    overflow: 'visible',
   },
   containerDynamic: {
     flexGrow: 0,
     flexShrink: 1,
     position: 'relative',
+    overflow: 'visible',
   },
   keyboardAvoiding: {
     flex: 1,
@@ -3305,12 +3656,14 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     position: 'relative',
+    overflow: 'visible',
   },
   editorContainerDynamic: {
     flexGrow: 0,
     flexShrink: 1,
     minHeight: 0,
     position: 'relative',
+    overflow: 'visible',
   },
   richText: {
     flex: 1,
@@ -3423,6 +3776,93 @@ const styles = StyleSheet.create({
   exportDropdownHint: {
     fontSize: 10,
     fontWeight: '500',
+  },
+  mobileInlineMenuShell: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 900,
+    elevation: 20,
+  },
+  mobileInlineMenuCard: {
+    position: 'absolute',
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 22,
+  },
+  mobileInlineMenuScrollContent: {
+    padding: 6,
+  },
+  mobileInlineMenuSectionSep: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+  },
+  mobileInlineMenuSectionTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    paddingHorizontal: 8,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  mobileInlineMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 7,
+  },
+  mobileInlineMenuLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flex: 1,
+    minWidth: 0,
+  },
+  mobileInlineMenuIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  mobileInlineMenuMentionAvatar: {
+    borderRadius: 12,
+    backgroundColor: '#f43f5e',
+  },
+  mobileInlineMenuIconText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  mobileInlineMenuLabel: {
+    fontSize: 13.5,
+    fontWeight: '500',
+    flexShrink: 1,
+  },
+  mobileInlineMenuShortcut: {
+    fontSize: 11,
+    flexShrink: 0,
+  },
+  mobileInlineMenuMeta: {
+    fontSize: 11,
+    maxWidth: 96,
+    flexShrink: 0,
+  },
+  mobileInlineMenuEmpty: {
+    paddingVertical: 16,
+    paddingHorizontal: 10,
+    textAlign: 'center',
+    fontSize: 12.5,
   },
   inTreeModalOverlay: {
     position: 'absolute',

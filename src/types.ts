@@ -40,14 +40,14 @@ export interface SlashItem {
 export interface MentionItem {
   id: string;
   name: string;
-  role: string;
-  initials: string;
+  role?: string;
+  initials?: string;
 }
 
 export interface WikiLinkItem {
   id: string;
   title: string;
-  category: string;
+  category?: string;
   pageId: string;
 }
 

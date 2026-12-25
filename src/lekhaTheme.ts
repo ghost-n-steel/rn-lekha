@@ -431,7 +431,10 @@ export function getLekhaThemeCss(
       min-width: 0 !important;
     }
 
+    .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div,
+    .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div p,
     ul[data-type="taskList"] li[data-checked="true"] > div,
+    ul[data-type="taskList"] li[data-checked="true"] > div p,
     ul.task-list li.checked .task-text {
       text-decoration: line-through !important;
       color: ${textSecondary} !important;
@@ -511,21 +514,28 @@ export function getLekhaThemeCss(
     }
 
     .code-lang-select {
-      background: transparent;
-      border: 1px solid transparent;
-      border-radius: 4px;
+      appearance: none;
+      -webkit-appearance: none;
+      background-color: ${isDark ? '#1c1c20' : '#ffffff'};
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='${isDark ? '%23a1a1aa' : '%23475569'}' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 7px center;
+      background-size: 10px 6px;
+      border: 1px solid ${border};
+      border-radius: 5px;
       color: ${text};
       font-size: 11px;
       font-weight: 700;
-      padding: 2px 4px;
+      padding: 3px 22px 3px 8px;
       cursor: pointer;
       outline: none;
       font-family: inherit;
       -webkit-tap-highlight-color: transparent;
+      line-height: 1.3;
     }
     .code-lang-select:hover, .code-lang-select:focus {
-      background: ${isDark ? '#27272a' : '#e2e8f0'};
-      border-color: ${border};
+      background-color: ${isDark ? '#27272a' : '#f1f5f9'};
+      border-color: ${isDark ? '#52525b' : '#cbd5e1'};
     }
     .code-lang-select option {
       background: ${isDark ? '#1c1c20' : '#ffffff'};
@@ -606,6 +616,8 @@ export function getLekhaThemeCss(
     /* YouTube Preview Card */
     .youtube-preview-card {
       position: relative;
+      width: 100%;
+      max-width: 560px;
       border: 1px solid ${border};
       border-radius: 10px;
       overflow: hidden;
@@ -696,8 +708,8 @@ export function getLekhaThemeCss(
     }
 
     .youtube-card-url {
-      font-size: 11px;
-      color: #6366f1;
+      font-size: 11.5px;
+      color: ${isDark ? '#818cf8' : '#4f46e5'};
       margin-top: 3px;
       display: block;
       overflow: hidden;
@@ -728,6 +740,21 @@ export function getLekhaThemeCss(
       border-color: ${isDark ? '#3730a3' : '#bfdbfe'};
       color: ${isDark ? '#e0e7ff' : '#1e3a8a'};
     }
+    .notion-callout.tip {
+      background: ${isDark ? '#052e16' : '#ecfdf5'};
+      border-color: ${isDark ? '#166534' : '#a7f3d0'};
+      color: ${isDark ? '#bbf7d0' : '#065f46'};
+    }
+    .notion-callout.warning {
+      background: ${isDark ? '#422006' : '#fffbeb'};
+      border-color: ${isDark ? '#854d0e' : '#fde68a'};
+      color: ${isDark ? '#fef08a' : '#92400e'};
+    }
+    .notion-callout.caution {
+      background: ${isDark ? '#450a0a' : '#fef2f2'};
+      border-color: ${isDark ? '#991b1b' : '#fecaca'};
+      color: ${isDark ? '#fecaca' : '#991b1b'};
+    }
     .notion-callout-badge {
       display: inline-flex;
       align-items: center;
@@ -735,7 +762,7 @@ export function getLekhaThemeCss(
       width: 22px;
       height: 22px;
       border-radius: 4px;
-      background: rgba(0,0,0,0.12);
+      background: ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'};
       font-size: 12px;
       font-weight: 800;
       flex-shrink: 0;
@@ -745,9 +772,11 @@ export function getLekhaThemeCss(
       flex: 1;
       min-width: 0;
     }
+    .ProseMirror .notion-callout .notion-callout-body p,
     .notion-callout-body p {
       margin: 0 !important;
       line-height: 1.5 !important;
+      color: inherit !important;
     }
     .callout-close-btn {
       position: absolute;
@@ -779,9 +808,48 @@ export function getLekhaThemeCss(
     .notion-toggle-summary::-webkit-details-marker {
       display: none;
     }
+    .notion-toggle-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: ${isDark ? '#818cf8' : '#6366f1'};
+      font-size: 10px;
+      flex-shrink: 0;
+      transition: transform 0.15s ease;
+    }
+    details.notion-toggle[open] > summary .notion-toggle-chevron {
+      transform: rotate(90deg);
+    }
     .notion-toggle-title {
       font-size: 13.5px;
       font-weight: 700;
+    }
+    .notion-toggle-title-input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: ${text};
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      margin: -2px 0;
+      outline: none;
+      cursor: text;
+    }
+    .notion-toggle-title-input:hover:not(:disabled) {
+      border-color: ${border};
+    }
+    .notion-toggle-title-input:focus {
+      background: ${isDark ? '#27272a' : '#ffffff'};
+      border-color: ${isDark ? '#6366f1' : '#818cf8'};
+    }
+    .notion-toggle-title-input::placeholder {
+      color: ${textSecondary};
+      opacity: 0.65;
+      font-weight: 500;
     }
     .toggle-close-btn {
       margin-left: auto;
@@ -815,7 +883,7 @@ export function getLekhaThemeCss(
     }
     .notion-bookmark-content {
       flex: 1;
-      padding: 12px 44px 12px 14px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -836,16 +904,18 @@ export function getLekhaThemeCss(
       -webkit-box-orient: vertical;
     }
     .notion-bookmark-url {
-      font-size: 11px;
-      color: #6366f1;
-      margin-top: 4px;
+      font-size: 11.5px;
+      color: ${isDark ? '#818cf8' : '#4f46e5'};
+      margin-top: 2px;
       font-weight: 600;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .notion-bookmark-thumb {
-      width: 64px;
+      width: 96px;
+      padding-right: 36px;
+      box-sizing: border-box;
       background: ${isDark ? '#1f1f23' : '#f1f5f9'};
       display: flex;
       align-items: center;
@@ -855,11 +925,13 @@ export function getLekhaThemeCss(
       color: ${textSecondary};
       user-select: none;
       letter-spacing: 0.5px;
+      border-left: 1px solid ${border};
     }
     .bookmark-close-btn {
       position: absolute;
-      top: 8px;
-      right: 8px;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-50%);
       z-index: 25;
     }
 
@@ -874,6 +946,7 @@ export function getLekhaThemeCss(
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      max-width: 100%;
       background: ${isDark ? '#1e1b4b' : '#e0e7ff'};
       color: ${isDark ? '#c7d2fe' : '#4338ca'} !important;
       border: 1px solid ${isDark ? '#3730a3' : '#c7d2fe'};
@@ -895,6 +968,7 @@ export function getLekhaThemeCss(
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      max-width: 100%;
       background: ${isDark ? '#27272a' : '#f1f5f9'};
       color: ${isDark ? '#f43f5e' : '#e11d48'} !important;
       border: 1px solid ${isDark ? '#3f3f46' : '#e2e8f0'};

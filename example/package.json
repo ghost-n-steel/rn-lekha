@@ -6,7 +6,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html ../src/editorHtml.js"
+    "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html ../src/editorHtml.js",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@10play/react-native-web-webview": "^0.0.3",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
+    "@playwright/test": "^1.66.1",
     "@types/react": "~19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "^5.3.3",

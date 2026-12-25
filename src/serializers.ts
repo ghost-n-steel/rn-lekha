@@ -1113,8 +1113,13 @@ function replaceInlineTokensInTextNodes(
     );
 
     for (const m of knownMentions) {
-      const escapedName = m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(^|[\\s(])@${escapedName}(?=$|[\\s.,!?;:)\\u0000])`, 'gu');
+      if (!m?.name) continue;
+      const escapedName = m.name
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\s+/g, '\\s+');
+      if (!escapedName) continue;
+      const re = new RegExp(`(^|[\\s(["'])@${escapedName}(?=$|[\\s.,!?;:)\\]"'\\u0000])`, 'giu');
       working = working.replace(re, (_match, prefix) => {
         changed = true;
         return `${prefix}${stashSpan(renderMentionHtml(m.id, m.name))}`;
@@ -1122,7 +1127,7 @@ function replaceInlineTokensInTextNodes(
     }
 
     working = working.replace(
-      /(^|[\s(])@([\p{L}\p{N}][\p{L}\p{M}\p{N}_.-]*)(?=$|[\s.,!?;:)\u0000])/gu,
+      /(^|[\s(["'])@([\p{L}\p{N}][\p{L}\p{M}\p{N}_.-]*)(?=$|[\s.,!?;:)\]"'\u0000])/gu,
       (_m, prefix, handle) => {
         changed = true;
         const matched = knownMentions.find(
@@ -3269,6 +3274,26 @@ export function wrapHtmlDocument(
       background: ${cardBg};
       border: 1px solid ${border};
       margin: 12px 0;
+    }
+    .notion-callout.info {
+      background: ${dark ? '#1e1b4b' : '#eff6ff'};
+      border-color: ${dark ? '#3730a3' : '#bfdbfe'};
+      color: ${dark ? '#e0e7ff' : '#1e3a8a'};
+    }
+    .notion-callout.tip {
+      background: ${dark ? '#052e16' : '#ecfdf5'};
+      border-color: ${dark ? '#166534' : '#a7f3d0'};
+      color: ${dark ? '#bbf7d0' : '#065f46'};
+    }
+    .notion-callout.warning {
+      background: ${dark ? '#422006' : '#fffbeb'};
+      border-color: ${dark ? '#854d0e' : '#fde68a'};
+      color: ${dark ? '#fef08a' : '#92400e'};
+    }
+    .notion-callout.caution {
+      background: ${dark ? '#450a0a' : '#fef2f2'};
+      border-color: ${dark ? '#991b1b' : '#fecaca'};
+      color: ${dark ? '#fecaca' : '#991b1b'};
     }
     .notion-toggle, .notion-bookmark-container, .youtube-preview-card {
       border: 1px solid ${border};

@@ -595,8 +595,13 @@ function transformInlineTokens(
     });
 
     for (const m of sortedMentions) {
-      const esc = m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(^|[\\s(])@${esc}(?=$|[\\s.,!?;:)\\u0000])`, 'g');
+      if (!m?.name) continue;
+      const esc = m.name
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\s+/g, '\\s+');
+      if (!esc) continue;
+      const re = new RegExp(`(^|[\\s(["'])@${esc}(?=$|[\\s.,!?;:)\\]"'\\u0000])`, 'gi');
       working = working.replace(re, (_m, prefix) => {
         changed = true;
         return `${prefix}${stash(
@@ -606,7 +611,7 @@ function transformInlineTokens(
     }
 
     working = working.replace(
-      /(^|[\s(])@([A-Za-z][A-Za-z0-9_.-]*)(?=$|[\s.,!?;:)\u0000])/g,
+      /(^|[\s(["'])@([A-Za-z][A-Za-z0-9_.-]*)(?=$|[\s.,!?;:)\]"'\u0000])/g,
       (_m, prefix, handle) => {
         changed = true;
         const matched = sortedMentions.find(
@@ -770,14 +775,12 @@ export function pasteMarkdownToHtml(
     );
     const summaryTitle = summaryEl?.textContent.trim() || 'Toggle Section';
     summaryEl?.remove();
-    const heading =
-      summaryTitle && summaryTitle !== 'Toggle Section'
-        ? `<p><strong>${escapeHtml(summaryTitle)}</strong></p>`
-        : '';
     const innerHtml = details.innerHTML.trim() || '<p></p>';
     details.setAttribute('class', 'notion-toggle');
     details.setAttribute('open', 'true');
-    details.set_content(`${heading}${innerHtml}`);
+    details.set_content(
+      `<summary class="notion-toggle-summary"><span class="notion-toggle-title">${escapeHtml(summaryTitle)}</span></summary><div class="notion-toggle-content">${innerHtml}</div>`
+    );
   }
 
   for (const p of root.querySelectorAll('p')) {

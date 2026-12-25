@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   EditorContent,
   Selection,
@@ -101,26 +101,27 @@ const syncEditableButton = (btn: HTMLButtonElement, editable: boolean) => {
   btn.setAttribute('aria-hidden', editable ? 'false' : 'true');
 };
 
-const insertBlocksOutsideCodeBlock = (
+const insertBlocksOutsideContainers = (
   editor: any,
   nodes: any[],
-  options: { focusCodeBlock?: boolean } = {}
+  options: { containers?: string[]; focusBlock?: 'codeBlock' | 'callout' | 'toggle' } = {}
 ): boolean => {
   if (!editor || !editor.isEditable) return false;
+  const containerNames = options.containers ?? ['codeBlock'];
   const { state } = editor;
   const { $from } = state.selection;
-  let codeBlockDepth = -1;
+  let containerDepth = -1;
   for (let d = $from.depth; d > 0; d--) {
-    if ($from.node(d).type.name === 'codeBlock') {
-      codeBlockDepth = d;
+    if (containerNames.includes($from.node(d).type.name)) {
+      containerDepth = d;
       break;
     }
   }
-  if (codeBlockDepth === -1) {
+  if (containerDepth === -1) {
     return false;
   }
 
-  const insertPos = $from.after(codeBlockDepth);
+  const insertPos = $from.after(containerDepth);
   return editor
     .chain()
     .focus()
@@ -134,7 +135,7 @@ const insertBlocksOutsideCodeBlock = (
         tr.insert(insertPos, created);
         const first = created[0];
         let targetPos = insertPos + 1;
-        if (options.focusCodeBlock && first?.type?.name === 'codeBlock') {
+        if (options.focusBlock === 'codeBlock' && first?.type?.name === 'codeBlock') {
           targetPos = insertPos + 1;
         } else if (first && (first.type.name === 'callout' || first.type.name === 'toggle')) {
           targetPos = insertPos + 2;
@@ -148,6 +149,30 @@ const insertBlocksOutsideCodeBlock = (
       return true;
     })
     .run();
+};
+
+const computeDocStats = (doc: any): { words: number; chars: number } => {
+  if (!doc) return { words: 0, chars: 0 };
+  const raw = doc.textBetween(0, doc.content.size, '\n', (node: any) => {
+    const name = node?.type?.name;
+    if (name === 'mention') {
+      const label = String(node.attrs?.label || node.attrs?.id || '').trim();
+      return label ? `@${label}` : '';
+    }
+    if (name === 'wikiLink') {
+      const title = String(node.attrs?.title || '').trim();
+      return title ? `#${title}` : '';
+    }
+    if (name === 'youtubeCard' || name === 'bookmark' || name === 'horizontalRule') {
+      return '';
+    }
+    return '';
+  });
+  const cleaned = raw.replace(/\u200B/g, '');
+  const chars = cleaned.replace(/\n+/g, '').length;
+  const trimmed = cleaned.trim();
+  const words = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+  return { words, chars };
 };
 
 // Shared Helper: Reliable ✕ delete handler for BOTH Mobile (touch) and Desktop Web (mouse), guarded by editor.isEditable
@@ -518,6 +543,9 @@ export const CustomYouTube = Node.create({
 
       const thumbWrapper = document.createElement('div');
       thumbWrapper.className = 'youtube-thumb-wrapper';
+      if (!videoId) {
+        thumbWrapper.style.display = 'none';
+      }
 
       const img = document.createElement('img');
       img.className = 'youtube-thumb-img';
@@ -819,16 +847,11 @@ export const Bookmark = Node.create({
       titleEl.className = 'notion-bookmark-title';
       titleEl.textContent = title;
 
-      const descEl = document.createElement('div');
-      descEl.className = 'notion-bookmark-desc';
-      descEl.textContent = url || 'Invalid URL';
-
       const urlEl = document.createElement('div');
       urlEl.className = 'notion-bookmark-url';
       urlEl.textContent = url ? `🔗 ${url}` : 'Invalid URL';
 
       content.appendChild(titleEl);
-      content.appendChild(descEl);
       content.appendChild(urlEl);
 
       const thumb = document.createElement('div');
@@ -867,30 +890,56 @@ export const Bookmark = Node.create({
   },
 });
 
-// 6. Custom TipTap Node: Toggle Accordion with Persistent ✕ Close Button
+// 6. Custom TipTap Node: Toggle Accordion with Editable Title & Persistent ✕ Close Button
 export const Toggle = Node.create({
   name: 'toggle',
   group: 'block',
   content: 'block+',
   defining: true,
-  parseHTML() {
-    return [{ tag: 'details.notion-toggle' }];
+  addAttributes() {
+    return {
+      summary: { default: 'Toggle Section' },
+    };
   },
-  renderHTML({ HTMLAttributes }) {
+  parseHTML() {
+    return [
+      {
+        tag: 'details.notion-toggle',
+        contentElement: 'div.notion-toggle-content',
+        getAttrs: (element) => {
+          const el = element as HTMLElement;
+          const titleEl = el.querySelector('.notion-toggle-title');
+          const summaryEl = el.querySelector('summary');
+          const raw = (titleEl?.textContent || summaryEl?.textContent || 'Toggle Section')
+            .replace(/^[▶▼]\s*/, '')
+            .replace(/\s*✕$/, '')
+            .trim();
+          return { summary: raw || 'Toggle Section' };
+        },
+      },
+    ];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const summaryText =
+      typeof node.attrs.summary === 'string' && node.attrs.summary.trim()
+        ? node.attrs.summary.trim()
+        : 'Toggle Section';
     return [
       'details',
       mergeAttributes(HTMLAttributes, { class: 'notion-toggle', open: 'true' }),
       [
         'summary',
         { class: 'notion-toggle-summary', contenteditable: 'false' },
-        ['span', { style: 'color:#6366f1;font-size:10px;' }, '▶'],
-        ['span', { class: 'notion-toggle-title' }, 'Toggle Section'],
+        ['span', { class: 'notion-toggle-chevron' }, '▶'],
+        ['span', { class: 'notion-toggle-title' }, summaryText],
       ],
       ['div', { class: 'notion-toggle-content' }, 0],
     ];
   },
   addNodeView() {
     return ({ node, editor, getPos }) => {
+      let currentNode = node;
+
       const dom = document.createElement('details');
       dom.className = 'notion-toggle';
       dom.open = true;
@@ -903,28 +952,83 @@ export const Toggle = Node.create({
       summaryLeft.style.display = 'flex';
       summaryLeft.style.alignItems = 'center';
       summaryLeft.style.gap = '8px';
+      summaryLeft.style.flex = '1';
+      summaryLeft.style.minWidth = '0';
 
       const icon = document.createElement('span');
-      icon.style.color = '#6366f1';
-      icon.style.fontSize = '10px';
+      icon.className = 'notion-toggle-chevron';
       icon.textContent = '▶';
 
-      const title = document.createElement('span');
-      title.className = 'notion-toggle-title';
-      title.textContent = 'Toggle Section';
+      const titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.className = 'notion-toggle-title-input';
+      titleInput.placeholder = 'Toggle title...';
+      titleInput.setAttribute('aria-label', 'Toggle section title');
+      titleInput.value =
+        typeof currentNode.attrs.summary === 'string' && currentNode.attrs.summary
+          ? currentNode.attrs.summary
+          : 'Toggle Section';
+
+      const persistTitle = () => {
+        if (!editor?.isEditable) return;
+        if (typeof getPos !== 'function') return;
+        const pos = getPos();
+        if (typeof pos !== 'number') return;
+        const liveNode = editor.state.doc.nodeAt(pos);
+        if (!liveNode) return;
+        const nextVal = titleInput.value;
+        if (liveNode.attrs.summary === nextVal) return;
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+          ...liveNode.attrs,
+          summary: nextVal,
+        });
+        editor.view.dispatch(tr);
+      };
+
+      titleInput.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
+      titleInput.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+      });
+      titleInput.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Backspace' || e.key === 'Delete') {
+          e.stopPropagation();
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          dom.open = true;
+          titleInput.blur();
+          if (typeof getPos === 'function') {
+            const pos = getPos();
+            if (typeof pos === 'number') {
+              const target = Math.min(pos + 2, editor.state.doc.content.size);
+              editor.chain().focus().setTextSelection(target).run();
+            }
+          }
+        }
+      });
+      titleInput.addEventListener('input', persistTitle);
+      titleInput.addEventListener('blur', () => {
+        if (!titleInput.value.trim()) {
+          titleInput.value = 'Toggle Section';
+          persistTitle();
+        }
+      });
 
       summaryLeft.appendChild(icon);
-      summaryLeft.appendChild(title);
+      summaryLeft.appendChild(titleInput);
 
       const closeBtn = document.createElement('button');
       closeBtn.className = 'block-close-btn toggle-close-btn';
       closeBtn.type = 'button';
       closeBtn.textContent = '✕';
       closeBtn.title = 'Remove toggle';
-      attachRemoveHandler(closeBtn, editor, getPos, node);
+      attachRemoveHandler(closeBtn, editor, getPos, currentNode);
 
       const syncEditable = () => {
         const editable = Boolean(editor?.isEditable);
+        titleInput.disabled = !editable;
         syncEditableButton(closeBtn, editable);
         summary.setAttribute('aria-readonly', editable ? 'false' : 'true');
       };
@@ -944,10 +1048,26 @@ export const Toggle = Node.create({
       return {
         dom,
         contentDOM: content,
+        update(updatedNode) {
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          const nextSummary =
+            typeof updatedNode.attrs.summary === 'string'
+              ? updatedNode.attrs.summary
+              : 'Toggle Section';
+          if (document.activeElement !== titleInput && titleInput.value !== nextSummary) {
+            titleInput.value = nextSummary;
+          }
+          syncEditable();
+          return true;
+        },
         stopEvent: (event) => {
           const target = event.target as HTMLElement | null;
           return Boolean(
-            target && (target.closest('.block-close-btn') || target.closest('.notion-toggle-summary'))
+            target &&
+              (target.closest('.block-close-btn') ||
+                target.closest('.notion-toggle-title-input') ||
+                target.closest('.notion-toggle-summary'))
           );
         },
         ignoreMutation: (mutation) => {
@@ -1137,22 +1257,98 @@ interface WikiLinkOption {
   pageId: string;
 }
 
-const DEFAULT_MENTIONS: MentionOption[] = [
-  { id: 'alex', name: 'Alex Rivera', role: 'Lead Architect', initials: 'AR' },
-  { id: 'sarah', name: 'Sarah Chen', role: 'Product Design', initials: 'SC' },
-  { id: 'david', name: 'David Kim', role: 'Frontend Engineer', initials: 'DK' },
-  { id: 'elena', name: 'Elena Rostova', role: 'QA & Testing', initials: 'ER' },
-  { id: 'today', name: 'Today', role: 'Date Anchor', initials: 'TD' },
-  { id: 'tomorrow', name: 'Tomorrow', role: 'Due Date', initials: 'TM' },
-];
+interface LekhaBootConfig {
+  mentions?: unknown;
+  wikiLinks?: unknown;
+  isMobile?: boolean;
+  useHostInlineMenu?: boolean;
+}
 
-const DEFAULT_WIKILINKS: WikiLinkOption[] = [
-  { id: '1', title: 'Product Roadmap 2026', category: 'Planning', pageId: 'roadmap-2026' },
-  { id: '2', title: 'Design System & Tokens', category: 'Design', pageId: 'design-system' },
-  { id: '3', title: 'Architecture & Tech Stack', category: 'Engineering', pageId: 'tech-stack' },
-  { id: '4', title: 'Sprint Review Notes', category: 'Meetings', pageId: 'sprint-review' },
-  { id: '5', title: 'Security & Auth Specification', category: 'DevOps', pageId: 'security-spec' },
-];
+function readLekhaBoot(): LekhaBootConfig {
+  if (typeof window === 'undefined') return {};
+  const raw = (window as any).__LEKHA_BOOT__;
+  return raw && typeof raw === 'object' ? (raw as LekhaBootConfig) : {};
+}
+
+function deriveInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return '@';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
+
+function normalizeMentionOptions(raw: unknown): MentionOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MentionOption[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const rawId = typeof item.id === 'string' ? item.id.trim() : String(item.id ?? '').trim();
+    const rawName = typeof item.name === 'string' ? item.name.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (!rawId || !rawName) continue;
+    const role = typeof item.role === 'string' ? item.role.trim() : '';
+    const rawInitials = typeof item.initials === 'string' ? item.initials.trim() : '';
+    out.push({
+      id: rawId,
+      name: rawName,
+      role,
+      initials: rawInitials || deriveInitials(rawName),
+    });
+  }
+  return out;
+}
+
+function normalizeWikiLinkOptions(raw: unknown): WikiLinkOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: WikiLinkOption[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const rawId = typeof item.id === 'string' ? item.id.trim() : String(item.id ?? '').trim();
+    const rawTitle = typeof item.title === 'string' ? item.title.trim() : '';
+    const rawPageId = typeof item.pageId === 'string' ? item.pageId.trim() : rawId;
+    if (!rawId || !rawTitle) continue;
+    out.push({
+      id: rawId,
+      title: rawTitle,
+      category: typeof item.category === 'string' ? item.category.trim() : '',
+      pageId: rawPageId || rawId,
+    });
+  }
+  return out;
+}
+
+function normalizeSearchQuery(raw: string): string {
+  return raw.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isValidMentionQuery(rawQuery: string, options: MentionOption[]): boolean {
+  if (rawQuery.length > 60) return false;
+  if (/[\n@/:]/.test(rawQuery)) return false;
+  if (!/\s/.test(rawQuery)) return true;
+  if (/^\s/.test(rawQuery)) return false;
+  if (/\s{2,}/.test(rawQuery)) return false;
+  const spaceCount = (rawQuery.match(/\s/g) || []).length;
+  if (spaceCount > 4) return false;
+
+  const normQuery = normalizeSearchQuery(rawQuery);
+  const trimmedQuery = normQuery.trim();
+  if (!trimmedQuery) return false;
+
+  return options.some((m) => {
+    const normName = normalizeSearchQuery(m.name);
+    if (normName.includes(normQuery)) return true;
+    if (!normQuery.endsWith(' ') && m.role) {
+      return normalizeSearchQuery(m.role).includes(trimmedQuery);
+    }
+    return false;
+  });
+}
+
+const MENTION_BOUNDARY_RE = /[\s(["'{\u00A0]/;
 
 type InlineMenuMode = 'slash' | 'mention' | 'wikilink';
 
@@ -1175,6 +1371,7 @@ interface InlinePopupState {
   query: string;
   startPos: number;
   left: number;
+  caretLeft: number;
   top: number;
   bottom?: number;
   above: boolean;
@@ -1192,6 +1389,7 @@ const INITIAL_MENU_STATE: InlinePopupState = {
   query: '',
   startPos: -1,
   left: 24,
+  caretLeft: 24,
   top: 64,
   bottom: undefined,
   above: false,
@@ -1203,15 +1401,25 @@ const INITIAL_MENU_STATE: InlinePopupState = {
 };
 
 const URL_TOKEN_PREFIX_RE = /^(?:https?:\/\/|ftp:\/\/|mailto:|tel:|file:|www\.)/i;
-const EMAIL_TOKEN_RE = /^[^\s@/:]+@[^\s@/:]+/;
+const EMAIL_TOKEN_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/;
 
 export const AdvancedEditor: React.FC = () => {
+  const initialBoot = useMemo(() => readLekhaBoot(), []);
   const [menuState, setMenuState] = useState<InlinePopupState>(INITIAL_MENU_STATE);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [tooltipTop, setTooltipTop] = useState<number | null>(null);
-  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>(DEFAULT_MENTIONS);
-  const [wikiLinkOptions, setWikiLinkOptions] = useState<WikiLinkOption[]>(DEFAULT_WIKILINKS);
-  const [isMobileRuntime, setIsMobileRuntime] = useState<boolean>(() => getIsMobileRuntime());
+  const [mentionOptions, setMentionOptions] = useState<MentionOption[]>(() =>
+    normalizeMentionOptions(initialBoot.mentions)
+  );
+  const [wikiLinkOptions, setWikiLinkOptions] = useState<WikiLinkOption[]>(() =>
+    normalizeWikiLinkOptions(initialBoot.wikiLinks)
+  );
+  const [isMobileRuntime, setIsMobileRuntime] = useState<boolean>(() =>
+    typeof initialBoot.isMobile === 'boolean' ? initialBoot.isMobile : getIsMobileRuntime()
+  );
+  const [useHostInlineMenu, setUseHostInlineMenu] = useState<boolean>(() =>
+    Boolean(initialBoot.useHostInlineMenu)
+  );
 
   const menuStateRef = useRef<InlinePopupState>(INITIAL_MENU_STATE);
   const selectedIndexRef = useRef(0);
@@ -1223,10 +1431,12 @@ export const AdvancedEditor: React.FC = () => {
   const menuCardRef = useRef<HTMLDivElement | null>(null);
   const execMenuActionRef = useRef<(item: InlineMenuItem) => void>(() => {});
   const editorRef = useRef<any>(null);
-  const mentionOptionsRef = useRef<MentionOption[]>(DEFAULT_MENTIONS);
-  const wikiLinkOptionsRef = useRef<WikiLinkOption[]>(DEFAULT_WIKILINKS);
+  const mentionOptionsRef = useRef<MentionOption[]>(mentionOptions);
+  const wikiLinkOptionsRef = useRef<WikiLinkOption[]>(wikiLinkOptions);
+  const useHostInlineMenuRef = useRef<boolean>(useHostInlineMenu);
+  const lastHostMenuOpenRef = useRef<boolean>(false);
 
-  const q = menuState.query.trim().toLowerCase();
+  const q = normalizeSearchQuery(menuState.query).trim();
 
   const filteredItems: InlineMenuItem[] =
     menuState.mode === 'mention'
@@ -1234,13 +1444,14 @@ export const AdvancedEditor: React.FC = () => {
           .filter(
             (m) =>
               !q ||
-              m.name.toLowerCase().includes(q) ||
-              m.role.toLowerCase().includes(q)
+              normalizeSearchQuery(m.name).includes(q) ||
+              normalizeSearchQuery(m.role).includes(q) ||
+              normalizeSearchQuery(m.id).includes(q)
           )
           .map((m) => ({
             id: m.id,
             label: m.name,
-            description: `Mention @${m.name} (${m.role})`,
+            description: m.role ? `Mention @${m.name} (${m.role})` : `Mention @${m.name}`,
             category: 'Mention member',
             iconText: m.initials,
             meta: m.role,
@@ -1251,13 +1462,15 @@ export const AdvancedEditor: React.FC = () => {
           .filter(
             (w) =>
               !q ||
-              w.title.toLowerCase().includes(q) ||
-              w.category.toLowerCase().includes(q)
+              normalizeSearchQuery(w.title).includes(q) ||
+              normalizeSearchQuery(w.category).includes(q)
           )
           .map((w) => ({
             id: w.id,
             label: w.title,
-            description: `Link note / page: ${w.title} (${w.category})`,
+            description: w.category
+              ? `Link note / page: ${w.title} (${w.category})`
+              : `Link note / page: ${w.title}`,
             category: 'Link note / page',
             iconText: '#',
             meta: w.category,
@@ -1276,6 +1489,7 @@ export const AdvancedEditor: React.FC = () => {
   menuStateRef.current = menuState;
   mentionOptionsRef.current = mentionOptions;
   wikiLinkOptionsRef.current = wikiLinkOptions;
+  useHostInlineMenuRef.current = useHostInlineMenu;
   filteredItemsRef.current = filteredItems;
   selectedIndexRef.current = Math.min(
     selectedIndex,
@@ -1441,9 +1655,54 @@ export const AdvancedEditor: React.FC = () => {
     };
   }, [editor]);
 
-  // Keep selected item scrolled into view & align side tooltip vertically
+  // Bridge inline menu state to the RN/Web host overlay so it escapes WebView/iframe clipping
   useEffect(() => {
-    if (!menuState.open || !menuCardRef.current) {
+    if (!useHostInlineMenu) {
+      if (lastHostMenuOpenRef.current) {
+        lastHostMenuOpenRef.current = false;
+        sendBridgeEvent('INLINE_MENU_STATE', { open: false });
+      }
+      return;
+    }
+
+    if (!menuState.open) {
+      if (lastHostMenuOpenRef.current) {
+        lastHostMenuOpenRef.current = false;
+        sendBridgeEvent('INLINE_MENU_STATE', { open: false });
+      }
+      return;
+    }
+
+    lastHostMenuOpenRef.current = true;
+    sendBridgeEvent('INLINE_MENU_STATE', {
+      open: true,
+      mode: menuState.mode,
+      triggerChar: menuState.triggerChar,
+      query: menuState.query,
+      selectedIndex: selectedIndexRef.current,
+      caretRect: {
+        left: menuState.left,
+        caretLeft: menuState.caretLeft,
+        top: menuState.caretTop,
+        bottom: menuState.caretBottom,
+        right: menuState.caretRight,
+        lineHeight: menuState.lineHeight,
+      },
+      items: filteredItems.map((it) => ({
+        id: it.id,
+        label: it.label,
+        description: it.description,
+        category: it.category,
+        iconText: it.iconText,
+        shortcut: it.shortcut,
+        meta: it.meta,
+      })),
+    });
+  }, [useHostInlineMenu, menuState, filteredItems, selectedIndex]);
+
+  // Keep selected item scrolled into view & align side tooltip vertically (standalone DOM fallback)
+  useEffect(() => {
+    if (useHostInlineMenu || !menuState.open || !menuCardRef.current) {
       setTooltipTop(null);
       return;
     }
@@ -1457,23 +1716,34 @@ export const AdvancedEditor: React.FC = () => {
     } else {
       setTooltipTop(null);
     }
-  }, [menuState.open, menuState.mode, menuState.query, selectedIndex, filteredItems.length]);
+  }, [useHostInlineMenu, menuState.open, menuState.mode, menuState.query, selectedIndex, filteredItems.length]);
 
   useEffect(() => {
     if (!editor) return;
 
     (window as any).tiptapEditor = editor;
 
-    // Helper: Focus inside the codeBlock immediately preceding the trailing paragraph
-    const focusInsertedCodeBlock = (chain: any) =>
+    // Helper: Focus inside the newly inserted block immediately preceding the trailing paragraph
+    const focusInsertedBlock = (
+      chain: any,
+      blockType: 'codeBlock' | 'callout' | 'toggle'
+    ) =>
       chain.command(({ tr, commands }: any) => {
         const { $from } = tr.selection;
         if ($from.depth > 0) {
-          const prevPos = $from.before($from.depth) - 1;
-          if (prevPos > 0) {
-            const resolved = tr.doc.resolve(prevPos);
-            if (resolved.parent.type.name === 'codeBlock') {
-              return commands.setTextSelection(prevPos);
+          const beforeTrailing = $from.before($from.depth);
+          const probePos = beforeTrailing - 1;
+          if (probePos > 0) {
+            const resolved = tr.doc.resolve(probePos);
+            if (blockType === 'codeBlock' && resolved.parent.type.name === 'codeBlock') {
+              return commands.setTextSelection(probePos);
+            }
+            if (
+              (blockType === 'callout' || blockType === 'toggle') &&
+              resolved.depth >= 1 &&
+              resolved.node(resolved.depth - 1).type.name === blockType
+            ) {
+              return commands.setTextSelection(probePos);
             }
           }
         }
@@ -1514,18 +1784,19 @@ export const AdvancedEditor: React.FC = () => {
       const hasBoundary =
         (idx === 0 && startsAtBlock) ||
         (idx > 0 &&
-          (triggerChar === '[['
-            ? /[\s(["']/.test(textBefore[idx - 1])
+          (triggerChar === '[[' || triggerChar === '@'
+            ? MENTION_BOUNDARY_RE.test(textBefore[idx - 1])
             : /\s/.test(textBefore[idx - 1])));
       if (!hasBoundary) return null;
 
       const query = textBefore.slice(idx + triggerChar.length);
       if (triggerChar === '[[') {
         if (query.includes(']]') || query.includes('\n')) return null;
+      } else if (triggerChar === '@') {
+        if (!isValidMentionQuery(query, mentionOptionsRef.current)) return null;
       } else {
         if (/[\s/:]/.test(query)) return null;
         if (triggerChar === '#' && query.includes('#')) return null;
-        if (triggerChar === '@' && query.includes('@')) return null;
       }
 
       return {
@@ -1536,8 +1807,7 @@ export const AdvancedEditor: React.FC = () => {
 
     const emitEditorStats = () => {
       if (!editor || editor.isDestroyed) return;
-      const words = editor.storage.characterCount?.words() ?? 0;
-      const chars = editor.storage.characterCount?.characters() ?? 0;
+      const { words, chars } = computeDocStats(editor.state?.doc);
       const isCodeBlockActive = editor.isActive('codeBlock');
       sendBridgeEvent('EDITOR_STATS', {
         words,
@@ -1636,20 +1906,24 @@ export const AdvancedEditor: React.FC = () => {
       return false;
     };
 
-    // Sync custom mentions, wikiLinks & platform flag from RN/Web host
+    // Sync custom mentions, wikiLinks, host overlay mode & platform flag from RN/Web host
     (window as any).tiptapSetSuggestions = (payload: {
       mentions?: MentionOption[];
       wikiLinks?: WikiLinkOption[];
       isMobile?: boolean;
+      useHostInlineMenu?: boolean;
     }) => {
       if (Array.isArray(payload?.mentions)) {
-        setMentionOptions(payload.mentions);
+        setMentionOptions(normalizeMentionOptions(payload.mentions));
       }
       if (Array.isArray(payload?.wikiLinks)) {
-        setWikiLinkOptions(payload.wikiLinks);
+        setWikiLinkOptions(normalizeWikiLinkOptions(payload.wikiLinks));
       }
       if (typeof payload?.isMobile === 'boolean') {
         setIsMobileRuntime(payload.isMobile);
+      }
+      if (typeof payload?.useHostInlineMenu === 'boolean') {
+        setUseHostInlineMenu(payload.useHostInlineMenu);
       }
     };
 
@@ -1678,6 +1952,7 @@ export const AdvancedEditor: React.FC = () => {
       const bottom = openAbove ? Math.max(8, viewportH - startCoords.top + 6) : undefined;
       return {
         left,
+        caretLeft: startCoords.left,
         top,
         bottom,
         above: openAbove,
@@ -1710,6 +1985,16 @@ export const AdvancedEditor: React.FC = () => {
     (window as any).tiptapOpenMentionMenu = () => openManualInlineMenu('mention');
     (window as any).tiptapOpenWikiLinkMenu = () => openManualInlineMenu('wikilink');
     (window as any).tiptapCloseInlineMenu = () => closeInlineMenu(true);
+    (window as any).tiptapSelectInlineMenuItem = (itemId: string) => {
+      const found = filteredItemsRef.current.find((it) => it.id === itemId);
+      if (found) execMenuActionRef.current(found);
+    };
+    (window as any).tiptapHoverInlineMenuItem = (idx: number) => {
+      if (typeof idx === 'number' && Number.isFinite(idx)) {
+        const clamped = Math.max(0, Math.min(idx, Math.max(0, filteredItemsRef.current.length - 1)));
+        setSelectedIndex(clamped);
+      }
+    };
 
     // Helper: Atomic Menu Action execution (guarantees trigger characters & query NEVER stay behind)
     const runMenuAction = (item: InlineMenuItem) => {
@@ -1813,8 +2098,16 @@ export const AdvancedEditor: React.FC = () => {
             { type: 'codeBlock', attrs: { language: 'typescript' } },
             { type: 'paragraph' },
           ];
-          if (!insertBlocksOutsideCodeBlock(editor, codeNodes, { focusCodeBlock: true })) {
-            focusInsertedCodeBlock(editor.chain().focus().insertContent(codeNodes)).run();
+          if (
+            !insertBlocksOutsideContainers(editor, codeNodes, {
+              containers: ['codeBlock'],
+              focusBlock: 'codeBlock',
+            })
+          ) {
+            focusInsertedBlock(
+              editor.chain().focus().insertContent(codeNodes),
+              'codeBlock'
+            ).run();
           }
           break;
         }
@@ -1824,19 +2117,39 @@ export const AdvancedEditor: React.FC = () => {
             { type: 'callout', attrs: { type: 'info' }, content: [{ type: 'paragraph' }] },
             { type: 'paragraph' },
           ];
-          if (!insertBlocksOutsideCodeBlock(editor, calloutNodes)) {
-            editor.chain().focus().insertContent(calloutNodes).run();
+          if (
+            !insertBlocksOutsideContainers(editor, calloutNodes, {
+              containers: ['codeBlock', 'callout', 'toggle'],
+              focusBlock: 'callout',
+            })
+          ) {
+            focusInsertedBlock(
+              editor.chain().focus().insertContent(calloutNodes),
+              'callout'
+            ).run();
           }
           break;
         }
         case 'toggle': {
           if (range) chain.run();
           const toggleNodes = [
-            { type: 'toggle', content: [{ type: 'paragraph' }] },
+            {
+              type: 'toggle',
+              attrs: { summary: 'Toggle Section' },
+              content: [{ type: 'paragraph' }],
+            },
             { type: 'paragraph' },
           ];
-          if (!insertBlocksOutsideCodeBlock(editor, toggleNodes)) {
-            editor.chain().focus().insertContent(toggleNodes).run();
+          if (
+            !insertBlocksOutsideContainers(editor, toggleNodes, {
+              containers: ['codeBlock', 'callout', 'toggle'],
+              focusBlock: 'toggle',
+            })
+          ) {
+            focusInsertedBlock(
+              editor.chain().focus().insertContent(toggleNodes),
+              'toggle'
+            ).run();
           }
           break;
         }
@@ -1853,15 +2166,16 @@ export const AdvancedEditor: React.FC = () => {
       if (found) runMenuAction(found);
     };
 
-    // Helper: Insert YouTube preview card (with URL/ID validation & codeBlock guard)
+    // Helper: Insert YouTube preview card (strict YouTube URL/ID validation & container guard)
     (window as any).tiptapInsertYoutube = (url: string, title?: string) => {
       if (!editor.isEditable) return;
       const safeUrl = sanitizeHttpUrl(url);
       if (!safeUrl) return;
       const videoId = extractYoutubeVideoId(safeUrl);
+      if (!videoId) return;
       const displayTitle =
         (typeof title === 'string' && title.trim()) ||
-        (videoId ? `YouTube Video • ${videoId}` : 'YouTube Video');
+        `YouTube Video • ${videoId}`;
       const nodes = [
         {
           type: 'youtubeCard',
@@ -1873,7 +2187,11 @@ export const AdvancedEditor: React.FC = () => {
         },
         { type: 'paragraph' },
       ];
-      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+      if (
+        !insertBlocksOutsideContainers(editor, nodes, {
+          containers: ['codeBlock', 'callout', 'toggle'],
+        })
+      ) {
         editor.chain().focus().insertContent(nodes).run();
       }
     };
@@ -1888,14 +2206,20 @@ export const AdvancedEditor: React.FC = () => {
         },
         { type: 'paragraph' },
       ];
-      if (!insertBlocksOutsideCodeBlock(editor, nodes, { focusCodeBlock: true })) {
-        focusInsertedCodeBlock(
-          editor.chain().focus().insertContent(nodes)
+      if (
+        !insertBlocksOutsideContainers(editor, nodes, {
+          containers: ['codeBlock'],
+          focusBlock: 'codeBlock',
+        })
+      ) {
+        focusInsertedBlock(
+          editor.chain().focus().insertContent(nodes),
+          'codeBlock'
         ).run();
       }
     };
 
-    // Helper: Insert Callout (exits active codeBlock if needed)
+    // Helper: Insert Callout (exits active codeBlock/callout/toggle if needed)
     (window as any).tiptapInsertCallout = (type: string = 'info') => {
       if (!editor.isEditable) return;
       const safeType = CALLOUT_TYPES.includes(type as any) ? type : 'info';
@@ -1907,12 +2231,20 @@ export const AdvancedEditor: React.FC = () => {
         },
         { type: 'paragraph' },
       ];
-      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
-        editor.chain().focus().insertContent(nodes).run();
+      if (
+        !insertBlocksOutsideContainers(editor, nodes, {
+          containers: ['codeBlock', 'callout', 'toggle'],
+          focusBlock: 'callout',
+        })
+      ) {
+        focusInsertedBlock(
+          editor.chain().focus().insertContent(nodes),
+          'callout'
+        ).run();
       }
     };
 
-    // Helper: Insert Bookmark (with http/https validation & codeBlock guard)
+    // Helper: Insert Bookmark (with http/https validation & container guard)
     (window as any).tiptapInsertBookmark = (url: string, title?: string) => {
       if (!editor.isEditable) return;
       const safeUrl = sanitizeHttpUrl(url);
@@ -1928,23 +2260,36 @@ export const AdvancedEditor: React.FC = () => {
         },
         { type: 'paragraph' },
       ];
-      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
+      if (
+        !insertBlocksOutsideContainers(editor, nodes, {
+          containers: ['codeBlock', 'callout', 'toggle'],
+        })
+      ) {
         editor.chain().focus().insertContent(nodes).run();
       }
     };
 
-    // Helper: Insert Toggle (exits active codeBlock if needed)
+    // Helper: Insert Toggle (exits active codeBlock/callout/toggle if needed)
     (window as any).tiptapInsertToggle = () => {
       if (!editor.isEditable) return;
       const nodes = [
         {
           type: 'toggle',
+          attrs: { summary: 'Toggle Section' },
           content: [{ type: 'paragraph' }],
         },
         { type: 'paragraph' },
       ];
-      if (!insertBlocksOutsideCodeBlock(editor, nodes)) {
-        editor.chain().focus().insertContent(nodes).run();
+      if (
+        !insertBlocksOutsideContainers(editor, nodes, {
+          containers: ['codeBlock', 'callout', 'toggle'],
+          focusBlock: 'toggle',
+        })
+      ) {
+        focusInsertedBlock(
+          editor.chain().focus().insertContent(nodes),
+          'toggle'
+        ).run();
       }
     };
 
@@ -2133,10 +2478,10 @@ export const AdvancedEditor: React.FC = () => {
         if (
           atIdx !== -1 &&
           ((atIdx === 0 && startsAtBlock) ||
-            (atIdx > 0 && /\s/.test(textBefore[atIdx - 1])))
+            (atIdx > 0 && MENTION_BOUNDARY_RE.test(textBefore[atIdx - 1])))
         ) {
           const mq = textBefore.substring(atIdx + 1);
-          if (!/[\s@/:]/.test(mq)) {
+          if (isValidMentionQuery(mq, mentionOptionsRef.current)) {
             candidates.push({ mode: 'mention', triggerChar: '@', idx: atIdx, len: 1 });
           }
         }
@@ -2208,6 +2553,7 @@ export const AdvancedEditor: React.FC = () => {
 
     const handleEditorBlur = () => {
       if (!menuStateRef.current.open) return;
+      if (useHostInlineMenuRef.current) return;
       if (blurCloseTimerRef.current) clearTimeout(blurCloseTimerRef.current);
       blurCloseTimerRef.current = setTimeout(() => {
         blurCloseTimerRef.current = null;
@@ -2220,6 +2566,10 @@ export const AdvancedEditor: React.FC = () => {
       }, 120);
     };
 
+    const scrollContainer = editor.view?.dom?.parentElement;
+    if (scrollContainer) {
+      scrollContainer.addEventListener('scroll', handleViewportResize, { passive: true });
+    }
     editor.on('update', reportStatsAndTriggers);
     editor.on('selectionUpdate', reportStatsAndTriggers);
     editor.on('transaction', handleTransactionStats);
@@ -2230,6 +2580,9 @@ export const AdvancedEditor: React.FC = () => {
 
     return () => {
       window.removeEventListener('resize', handleViewportResize);
+      if (scrollContainer) {
+        scrollContainer.removeEventListener('scroll', handleViewportResize);
+      }
       document.removeEventListener('touchstart', handleDocumentTouchStart);
       document.removeEventListener('click', handleDocumentClick);
       editor.off('update', reportStatsAndTriggers);
@@ -2301,8 +2654,8 @@ export const AdvancedEditor: React.FC = () => {
         </div>
       )}
 
-      {/* Unified Notion-style Floating Inline Command / Mention / WikiLink Menu */}
-      {menuState.open && (
+      {/* Unified Notion-style Floating Inline Command / Mention / WikiLink Menu (standalone fallback) */}
+      {!useHostInlineMenu && menuState.open && (
         <div className="notion-slash-menu-shell">
           <div
             ref={menuCardRef}

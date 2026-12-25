@@ -11,7 +11,19 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { LekhaEditor, type ThemeMode } from 'rn-lekha';
+import {
+  DEFAULT_MENTIONS,
+  DEFAULT_WIKILINKS,
+  LekhaEditor,
+  type MentionItem,
+  type ThemeMode,
+} from 'rn-lekha';
+
+const DEMO_MENTIONS: MentionItem[] = [
+  { id: 'anuj', name: 'Anuj Adhikari', role: 'Lead Developer', initials: 'AA' },
+  { id: 'anuj-sharma', name: 'Anuj Sharma', role: 'Backend Engineer', initials: 'AS' },
+  ...DEFAULT_MENTIONS,
+];
 
 const LEKHA_ICON = require('./assets/rn-lekha-icon.png');
 
@@ -38,6 +50,17 @@ export default function App() {
   const borderColor = isDark ? '#27272a' : '#e2e8f0';
 
   const topInset = useMemo(() => readSafeTopInset(), []);
+
+  const webQueryParams = useMemo(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') {
+      return { emptyMentions: false, compact: false };
+    }
+    const params = new URLSearchParams(window.location.search);
+    return {
+      emptyMentions: params.get('emptyMentions') === '1',
+      compact: params.get('compact') === '1',
+    };
+  }, []);
 
   const compactHeaderLeft = (
     <View style={styles.brandRow}>
@@ -79,7 +102,39 @@ export default function App() {
       ]}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <LekhaEditor isDark={isDark} headerLeft={compactHeaderLeft} />
+      {webQueryParams.compact ? (
+        <View
+          style={[
+            styles.compactStage,
+            { backgroundColor: isDark ? '#111113' : '#f1f5f9' },
+          ]}
+        >
+          <View
+            testID="demo-compact-card"
+            style={[
+              styles.compactCard,
+              { backgroundColor: bgColor, borderColor },
+            ]}
+          >
+            <LekhaEditor
+              isDark={isDark}
+              dynamicHeight
+              showExportImport={false}
+              toolbarPosition="top"
+              minHeight={72}
+              mentions={webQueryParams.emptyMentions ? undefined : DEMO_MENTIONS}
+              wikiLinks={DEFAULT_WIKILINKS}
+            />
+          </View>
+        </View>
+      ) : (
+        <LekhaEditor
+          isDark={isDark}
+          headerLeft={compactHeaderLeft}
+          mentions={webQueryParams.emptyMentions ? undefined : DEMO_MENTIONS}
+          wikiLinks={DEFAULT_WIKILINKS}
+        />
+      )}
     </View>
   );
 }
@@ -87,6 +142,20 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  compactStage: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  compactCard: {
+    width: '100%',
+    maxWidth: 540,
+    height: 118,
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   brandRow: {
     flexDirection: 'row',
