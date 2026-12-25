@@ -449,51 +449,58 @@ const LekhaToolbarButton: React.FC<LekhaToolbarBtnProps> = ({
     onHideTooltip(tooltipId);
   }, [onHideTooltip, tooltipId]);
 
-  const webProps =
+  const webHoverProps =
+    Platform.OS === 'web'
+      ? {
+          onMouseEnter: showTooltip,
+          onMouseLeave: hideTooltip,
+        }
+      : {};
+
+  const webFocusProps =
     Platform.OS === 'web'
       ? {
           ...keepEditorFocus,
-          onMouseEnter: showTooltip,
-          onMouseLeave: hideTooltip,
           onFocus: showTooltip,
           onBlur: hideTooltip,
         }
       : {};
 
   return (
-    <TouchableOpacity
-      ref={btnRef}
-      testID={`${testIDPrefix}-toolbar-btn-${item.id}`}
-      onPress={() => {
-        hideTooltip();
-        item.onPress(args)();
-      }}
-      disabled={isDisabled}
-      style={toolbar.toolbarButton}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={item.label}
-      accessibilityState={{ selected: isActive, disabled: isDisabled }}
-      {...(webProps as any)}
-    >
-      <View
-        style={[
-          toolbar.iconWrapper,
-          isActive ? toolbar.iconWrapperActive : undefined,
-          isDisabled ? toolbar.iconWrapperDisabled : undefined,
-        ]}
+    <View ref={btnRef} {...(webHoverProps as any)}>
+      <TouchableOpacity
+        testID={`${testIDPrefix}-toolbar-btn-${item.id}`}
+        onPress={() => {
+          hideTooltip();
+          item.onPress(args)();
+        }}
+        disabled={isDisabled}
+        style={toolbar.toolbarButton}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={item.label}
+        accessibilityState={{ selected: isActive, disabled: isDisabled }}
+        {...(webFocusProps as any)}
       >
-        <Image
-          source={item.image(args)}
+        <View
           style={[
-            toolbar.icon,
-            isActive ? toolbar.iconActive : undefined,
-            isDisabled ? toolbar.iconDisabled : undefined,
+            toolbar.iconWrapper,
+            isActive ? toolbar.iconWrapperActive : undefined,
+            isDisabled ? toolbar.iconWrapperDisabled : undefined,
           ]}
-          resizeMode="contain"
-        />
-      </View>
-    </TouchableOpacity>
+        >
+          <Image
+            source={item.image(args)}
+            style={[
+              toolbar.icon,
+              isActive ? toolbar.iconActive : undefined,
+              isDisabled ? toolbar.iconDisabled : undefined,
+            ]}
+            resizeMode="contain"
+          />
+        </View>
+      </TouchableOpacity>
+    </View>
   );
 };
 
@@ -546,70 +553,86 @@ const LekhaEditLinkBar: React.FC<LekhaEditLinkBarProps> = ({
   };
 
   return (
-    <View style={linkBarTheme.addLinkContainer}>
-      <TooltipTouchable
-        id="tb-link-close"
-        title="Back to Toolbar"
-        description="Close link editor without applying"
-        preferredPlacement={preferredPlacement}
-        onShowTooltip={onShowTooltip}
-        onHideTooltip={onHideTooltip}
-        onTooltipHoverStart={onTooltipHoverStart}
-        onPress={onLinkIconClick}
-        style={[editor.theme.toolbar.toolbarButton, linkBarTheme.linkToolbarButton]}
-        accessibilityLabel="Close link"
-      >
-        <View style={[editor.theme.toolbar.iconWrapper, editor.theme.toolbar.iconWrapperActive]}>
-          <Image
-            source={Images.link}
-            style={[editor.theme.toolbar.icon, editor.theme.toolbar.iconActive]}
-            resizeMode="contain"
-          />
+    <View style={styles.linkBarOuter}>
+      <View style={linkBarTheme.addLinkContainer}>
+        <TooltipTouchable
+          id="tb-link-close"
+          title="Back to Toolbar"
+          description="Close link editor without applying"
+          preferredPlacement={preferredPlacement}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
+          onTooltipHoverStart={onTooltipHoverStart}
+          onPress={onLinkIconClick}
+          style={[editor.theme.toolbar.toolbarButton, linkBarTheme.linkToolbarButton]}
+          accessibilityLabel="Close link"
+        >
+          <View style={[editor.theme.toolbar.iconWrapper, editor.theme.toolbar.iconWrapperActive]}>
+            <Image
+              source={Images.link}
+              style={[editor.theme.toolbar.icon, editor.theme.toolbar.iconActive]}
+              resizeMode="contain"
+            />
+          </View>
+        </TooltipTouchable>
+        <TextInput
+          value={link}
+          onBlur={onBlur}
+          onChangeText={(txt) => {
+            setLink(txt);
+            if (linkError) setLinkError(false);
+          }}
+          onSubmitEditing={submit}
+          onKeyPress={(e: any) => {
+            if (e?.nativeEvent?.key === 'Escape') {
+              onLinkIconClick();
+            }
+          }}
+          placeholder={(linkBarTheme as any).hintText ?? 'Type your URL here...'}
+          placeholderTextColor={linkBarTheme.placeholderTextColor}
+          autoFocus
+          style={[
+            linkBarTheme.linkInput,
+            linkError ? { borderWidth: 1, borderColor: '#ef4444' } : undefined,
+          ]}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="done"
+        />
+        <TooltipTouchable
+          id="tb-link-insert"
+          title="Apply Link"
+          description="Attach this URL to selected text"
+          preferredPlacement={preferredPlacement}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
+          onTooltipHoverStart={onTooltipHoverStart}
+          onPress={submit}
+          style={linkBarTheme.doneButton}
+          accessibilityLabel="Insert link"
+        >
+          <Text style={linkBarTheme.doneButtonText}>Insert</Text>
+        </TooltipTouchable>
+      </View>
+      {linkError ? (
+        <View
+          testID="lekha-link-error"
+          accessibilityRole="alert"
+          style={[
+            styles.linkErrorBanner,
+            {
+              backgroundColor:
+                (StyleSheet.flatten(linkBarTheme.addLinkContainer) as any)?.backgroundColor ??
+                'transparent',
+            },
+          ]}
+        >
+          <Text style={styles.linkErrorText}>
+            Invalid URL — use http://, https://, mailto:, or tel:
+          </Text>
         </View>
-      </TooltipTouchable>
-      <TextInput
-        value={link}
-        onBlur={onBlur}
-        onChangeText={(txt) => {
-          setLink(txt);
-          if (linkError) setLinkError(false);
-        }}
-        onSubmitEditing={submit}
-        onKeyPress={(e: any) => {
-          if (e?.nativeEvent?.key === 'Escape') {
-            onLinkIconClick();
-          }
-        }}
-        placeholder={
-          linkError
-            ? 'Invalid URL (http/https/mailto/tel only)'
-            : (linkBarTheme as any).hintText ?? 'Type your URL here...'
-        }
-        placeholderTextColor={linkError ? '#ef4444' : linkBarTheme.placeholderTextColor}
-        autoFocus
-        style={[
-          linkBarTheme.linkInput,
-          linkError ? { borderWidth: 1, borderColor: '#ef4444' } : undefined,
-        ]}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        returnKeyType="done"
-      />
-      <TooltipTouchable
-        id="tb-link-insert"
-        title="Apply Link"
-        description="Attach this URL to selected text"
-        preferredPlacement={preferredPlacement}
-        onShowTooltip={onShowTooltip}
-        onHideTooltip={onHideTooltip}
-        onTooltipHoverStart={onTooltipHoverStart}
-        onPress={submit}
-        style={linkBarTheme.doneButton}
-        accessibilityLabel="Insert link"
-      >
-        <Text style={linkBarTheme.doneButtonText}>Insert</Text>
-      </TooltipTouchable>
+      ) : null}
     </View>
   );
 };
@@ -870,6 +893,21 @@ const styles = StyleSheet.create({
     width: '100%',
     flexShrink: 1,
     minWidth: 0,
+  },
+  linkBarOuter: {
+    flex: 1,
+    flexDirection: 'column',
+    minWidth: 0,
+  },
+  linkErrorBanner: {
+    paddingHorizontal: 12,
+    paddingBottom: 6,
+    paddingTop: 2,
+  },
+  linkErrorText: {
+    color: '#ef4444',
+    fontSize: 11.5,
+    fontWeight: '600',
   },
   webToolbarScroll: {
     flexGrow: 1,
