@@ -1586,6 +1586,15 @@ export const AdvancedEditor: React.FC = () => {
           return false;
         },
         handleKeyDown: (_view: any, event: KeyboardEvent) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.shiftKey &&
+            event.key.toLowerCase() === 'h'
+          ) {
+            event.preventDefault();
+            sendBridgeEvent('TOGGLE_TOOLBAR');
+            return true;
+          }
           if (!editorRef.current?.isEditable) {
             if (menuStateRef.current.open) {
               closeInlineMenu(false);

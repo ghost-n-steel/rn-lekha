@@ -184,6 +184,8 @@ export interface LekhaEditorRef {
   applyRemoteContent: (content: string | Record<string, any>) => void;
   /** Toggle editable / read-only mode imperatively */
   setEditable: (editable: boolean) => void;
+  /** Hide or show the formatting toolbar imperatively */
+  setToolbarHidden: (hidden: boolean) => void;
   /** Parse and load DOCX, Markdown, HTML, JSON package, TipTap JSON, or Plain Text */
   importDocument: (
     input: string | ArrayBuffer | Uint8Array | Record<string, any>,
@@ -228,6 +230,12 @@ export interface LekhaEditorProps {
   autofocus?: boolean;
   /** Position of the formatting toolbar (default: 'top' on Web, 'bottom' above the keyboard on Mobile) */
   toolbarPosition?: ToolbarPosition;
+  /** Show the single-icon Hide/Show toolbar toggle button (default: true). No effect when toolbarPosition is 'hidden' or editor is read-only. */
+  showToolbarToggle?: boolean;
+  /** Start with the formatting toolbar hidden so the editor takes the full space (default: false) */
+  initialToolbarHidden?: boolean;
+  /** Called whenever the toolbar is hidden or shown via the toggle button or Ctrl+Shift+H */
+  onToolbarHiddenChange?: (hidden: boolean) => void;
   /** Enable or disable editing (default: true) */
   editable?: boolean;
   /** Shorthand to put editor into read-only mode (default: false) */

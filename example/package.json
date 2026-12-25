@@ -2,10 +2,10 @@
   "name": "rn-lekha-example",
   "version": "2.0.0",
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
+    "start": "expo start --port 8089",
+    "android": "expo start --android --port 8089",
+    "ios": "expo start --ios --port 8089",
+    "web": "expo start --web --port 8089",
     "editor:build": "vite --config ./editor-web/vite.config.ts build && node ./node_modules/@10play/tentap-editor/scripts/buildEditor.js ./editor-web/build/index.html ../src/editorHtml.js",
     "test:e2e": "playwright test"
   },
